@@ -1527,8 +1527,8 @@ a.viv-bs-commit:hover { text-decoration: underline; }
 
   <div id="iset-workspace" style="display:none">
     
-    <div class="inv-header-bar" style="display:flex;flex-direction:column;align-items:stretch;gap:6px;margin:0 0 10px;min-width:0;max-width:100%">
-      <div class="inv-header-top" style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%">
+    <div class="inv-header-bar" style="display:flex;flex-direction:column;align-items:stretch;gap:6px;margin:0 0 10px">
+      <div class="inv-header-top" style="display:flex;align-items:center;flex-wrap:wrap;gap:6px">
         <button id="ws-back" class="btn-mini" onclick="_showExplore()"
                 title="Back to all investigations" aria-label="Back to Investigations"><span aria-hidden="true">←</span> Back to Investigations</button>
         <span class="inv-header-nav" style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;margin-left:auto">
@@ -1544,8 +1544,8 @@ a.viv-bs-commit:hover { text-decoration: underline; }
           <span id="ws-actions"></span>
         </span>
       </div>
-      <div id="ws-title-wrap" style="display:flex;align-items:baseline;gap:8px;min-width:0;max-width:100%;flex-wrap:wrap;line-height:1.2">
-        <strong id="ws-title" style="font-size:1.35em;font-weight:700;color:#0f172a;min-width:0;overflow-wrap:anywhere;word-break:break-word"></strong>
+      <div id="ws-title-wrap" style="display:flex;align-items:center;gap:8px;min-width:0;line-height:1.15">
+        <strong id="ws-title" style="font-size:1.35em;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></strong>
         <span id="ws-status"></span>
       </div>
     </div>
@@ -1697,9 +1697,9 @@ a.viv-bs-commit:hover { text-decoration: underline; }
         
         <span class="aig-tb-seg">
           <button id="aig-orient-lr" type="button" title="Left → right" aria-label="Left to right"
-                  onclick="window._setGraphOrientation('LR')">⇄<span class="aig-tb-blabel">Horiz</span></button>
+                  onclick="window._setGraphOrientation('LR')">⇄</button>
           <button id="aig-orient-tb" type="button" title="Top → bottom" aria-label="Top to bottom"
-                  onclick="window._setGraphOrientation('TB')">⇅<span class="aig-tb-blabel">Vert</span></button>
+                  onclick="window._setGraphOrientation('TB')">⇅</button>
         </span>
       </span>
       <!-- One unified Zoom slider: from a zoomed-out overview (names-only, small)
@@ -1718,12 +1718,12 @@ a.viv-bs-commit:hover { text-decoration: underline; }
         <button id="aig-fill-btn" type="button" class="aig-tb-btn"
                 title="Fill to screen — fit the whole investigation graph to the view and centre it"
                 aria-label="Fill the investigation graph to the screen"
-                onclick="window._aigFillToScreen&&window._aigFillToScreen()">&#10530;<span class="aig-tb-blabel">Fit</span></button>
+                onclick="window._aigFillToScreen&&window._aigFillToScreen()">&#10530;</button>
       </span>
       <span class="aig-tb-group aig-settings-ctl" style="position:relative" title="Display">
         <button id="aig-settings-btn" type="button" class="aig-tb-btn" aria-haspopup="true" aria-expanded="false"
                 title="Display settings — fine-tune detail, card width, and zoom"
-                aria-label="Display settings" onclick="window._aigToggleSettings(event)">⚙<span class="aig-tb-blabel">Display</span></button>
+                aria-label="Display settings" onclick="window._aigToggleSettings(event)">⚙</button>
         <div id="aig-settings-menu" role="dialog" aria-label="Graph display settings"
              style="display:none;position:absolute;left:0;top:100%;margin-top:6px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,0.14);z-index:70;min-width:236px;padding:12px 14px;text-align:left">
           <div class="aig-settings-row">
@@ -1752,12 +1752,12 @@ a.viv-bs-commit:hover { text-decoration: underline; }
       
       <span class="aig-tb-group dag-legend-wrap" style="position:relative" title="Legend">
         <button id="dag-legend-chip" type="button" class="aig-tb-btn" aria-haspopup="true" aria-expanded="false"
-                aria-label="Legend" title="Legend — node Progress/Verdict markers and edge types">?<span class="aig-tb-blabel">Legend</span></button>
+                aria-label="Legend" title="Legend — node Progress/Verdict markers and edge types">?</button>
         <div id="dag-legend-popover" role="dialog" aria-label="Investigation graph legend" style="display:none;position:absolute;right:0;top:100%;margin-top:6px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,0.14);z-index:70;min-width:240px;max-width:360px;padding:10px 12px;text-align:left"></div>
       </span>
       <span class="aig-tb-group aig-dl-ctl" style="position:relative" title="Export">
         <button id="aig-dl-btn" type="button" class="aig-tb-btn" title="Download the investigation graph as an image (PNG) or PDF"
-                aria-label="Export graph" aria-haspopup="true" aria-expanded="false" onclick="window._aigToggleDownloadMenu(event)">⬇<span class="aig-tb-blabel">Export</span></button>
+                aria-label="Export graph" aria-haspopup="true" aria-expanded="false" onclick="window._aigToggleDownloadMenu(event)">⬇</button>
         <div id="aig-dl-menu" role="menu" style="display:none;position:absolute;right:0;top:100%;margin-top:4px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,0.14);z-index:70;min-width:132px;overflow:hidden">
           <button type="button" role="menuitem" onclick="window._aigDownloadMenuPick('png')" style="display:block;width:100%;text-align:left;border:none;background:transparent;padding:7px 12px;cursor:pointer;font-size:0.95em;color:#334155">↓ PNG image</button>
           <button type="button" role="menuitem" onclick="window._aigDownloadMenuPick('pdf')" style="display:block;width:100%;text-align:left;border:none;border-top:1px solid #f1f5f9;background:transparent;padding:7px 12px;cursor:pointer;font-size:0.95em;color:#334155">↓ PDF</button>
@@ -1947,12 +1947,6 @@ a.viv-bs-commit:hover { text-decoration: underline; }
               <span id="viv-gh-token-msg" style="margin-left:8px;font-size:0.85em"></span>
             </div>
           </div>
-        </div>
-      </div><div class="gh-row" id="viv-compose-row" style="display:none">
-        <div class="gh-label">compose-api</div>
-        <div class="gh-value">
-          <button id="viv-compose-chip" class="btn-mini" type="button" data-state="loading">…</button>
-          <div class="gh-value-hint" id="viv-compose-hint"></div>
         </div>
       </div>
     </div>
@@ -2860,7 +2854,7 @@ Nothing on <code id="pr-base-display-2">main</code> changes until someone presse
      DataSource global that renderers call to fetch narrative data.
      local-server mode (default) fetches from the same-origin /api/* endpoints.
      Hosted mode (sub-projects #2/#3) will set a different config here. -->
-<script>window.__DASH_CONFIG__ = { mode: "snapshot", interactiveUrl: "https://github.com/INFLECT-Praenora/inflect-sim-core", basePath: "/inflect-sim-core/workbench", inputsDownloadBase: "https://github.com/INFLECT-Praenora/inflect-sim-core/raw/main/workspace", provenance: {"repo_slug": "INFLECT-Praenora/inflect-sim-core", "repo_url": "https://github.com/INFLECT-Praenora/inflect-sim-core", "commit": "7e7983a29b49d632c8b788a91737afc6c28bed76", "commit_url": "https://github.com/INFLECT-Praenora/inflect-sim-core/commit/7e7983a29b49d632c8b788a91737afc6c28bed76", "branch": "main", "lockfile": "uv.lock@2a6eb0d147d7", "generated_at": "2026-11-27 22:25 UTC"} };</script>
+<script>window.__DASH_CONFIG__ = { mode: "snapshot", interactiveUrl: "https://github.com/INFLECT-Praenora/inflect-sim-core", basePath: "/inflect-sim-core/workbench", inputsDownloadBase: "https://github.com/INFLECT-Praenora/inflect-sim-core/raw/main/workspace", provenance: {"repo_slug": "INFLECT-Praenora/inflect-sim-core", "repo_url": "https://github.com/INFLECT-Praenora/inflect-sim-core", "commit": "6009879ad63246d0ecd313becb314b826babfb8e", "commit_url": "https://github.com/INFLECT-Praenora/inflect-sim-core/commit/6009879ad63246d0ecd313becb314b826babfb8e", "branch": "main", "lockfile": "uv.lock@ef283e690492", "generated_at": "2026-11-29 03:12 UTC"} };</script>
 <!-- Derive the global URL prefix from the (possibly publish-injected) config.
      Many renderers prefix workspace-root-absolute links (/studies/, /api/)
      with window.__BASE_PATH__ so they resolve when the read-only bundle is
@@ -2920,11 +2914,7 @@ Nothing on <code id="pr-base-display-2">main</code> changes until someone presse
      panels (Studies/Chat/Code/Graph). Loads AFTER the panels it drives. -->
 <script src="/inflect-sim-core/workbench/assets/mobile-panels.js" onerror="/* mobile panel switcher unavailable */"></script>
 <script src="/inflect-sim-core/workbench/assets/search-palette.js" onerror="/* global search unavailable */"></script>
-<script src="/inflect-sim-core/workbench/assets/github-login.js" onerror="/* github-login unavailable */"></script><div id="viv-compose-flow" role="status" aria-live="polite"
-     style="display:none;position:fixed;left:16px;right:16px;bottom:16px;margin-left:auto;z-index:2000;max-width:420px;padding:10px 14px;cursor:pointer;
-            border-radius:8px;background:var(--panel,#fff);color:var(--text,#1a1a1a);border:1px solid var(--border,#d0d0d4);
-            box-shadow:0 6px 24px rgba(0,0,0,0.16);white-space:pre-wrap;font-size:0.85em"></div>
-<script src="/inflect-sim-core/workbench/assets/compose-signin.js" onerror="/* compose-api sign-in unavailable */"></script>
+<script src="/inflect-sim-core/workbench/assets/github-login.js" onerror="/* github-login unavailable */"></script>
 <!-- chat-core.js already loaded above (shared by panel-dock.js + process-code.js). -->
 <script src="/inflect-sim-core/workbench/assets/ai-models.js" onerror="/* chat unavailable */"></script>
 <script src="/inflect-sim-core/workbench/assets/chat.js" onerror="/* chat unavailable */"></script>
@@ -2939,8 +2929,6 @@ Nothing on <code id="pr-base-display-2">main</code> changes until someone presse
      (session-per-tab): ready / ⏳ preparing / ⚠️ failed. -->
 <script src="/inflect-sim-core/workbench/assets/session-status.js"></script>
 <script src="/inflect-sim-core/workbench/assets/workspace-picker.js"></script>
-<!-- Plugin loader: registers enabled plugins' panels/assets from /api/plugins/manifest. Generic; never edited per-plugin. -->
-<script src="/inflect-sim-core/workbench/assets/plugin-loader.js" onerror="/* plugins unavailable */"></script>
 <!-- Inline expert-feedback for the SPA investigation view: the shared engine
      (static/study-feedback.js) decorates the investigation brief's tab panels
      (Overview/Verdict/Background/Narrative/Decisions…) with a hover-corner 💬.

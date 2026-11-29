@@ -256,5 +256,9 @@ def _render_one(address, config, runs_db, study_yaml, overrides=None):
 #
 # _study.yaml not found — skipped._
 
+# ## Study: `01-curated-models`
+#
+# _study.yaml not found — skipped._
+
 # ## Open decisions
 # - Model intake: let simulate() also accept a pre-compiled / in-memory model handle, not only SBML text or a composite id, so a caller can re-run many models without re-parsing each one — a performance path on top of the same contract.

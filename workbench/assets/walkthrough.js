@@ -308,17 +308,9 @@
       _closeAxisPop();
     }, true);
     document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') _closeAxisPop(); });
-    // The canvas scrolls; a viewport-fixed popover would detach from its pill, so
-    // close it when the underlying canvas scrolls. BUT the popover is itself a
-    // scroll container (overflow:auto) for long finding lists — scrolling INSIDE
-    // it (wheel OR dragging its scrollbar) must NOT dismiss it. Capture-phase
-    // scroll listeners on window also receive scrolls from descendants, so guard
-    // on the event target: ignore scrolls originating in the popover.
-    window.addEventListener('scroll', function (ev) {
-      if (!_aigAxisPopoverPill) return;
-      var el = document.getElementById('aig-axis-popover');
-      if (el && ev.target && (ev.target === el || (el.contains && el.contains(ev.target)))) return;
-      _closeAxisPop();
+    // The canvas scrolls; a viewport-fixed popover would detach from its pill.
+    window.addEventListener('scroll', function () {
+      if (_aigAxisPopoverPill) _closeAxisPop();
     }, true);
   }
 
@@ -417,21 +409,10 @@
   // persisted — a reload re-autos too.
   var _aigManualOrient = null;   // 'LR' | 'TB' manual override for the current dock, else null
   var _aigUserLayout = false;    // true while a manual override is in effect (drives the toggle UI)
-  // Snap moved studies back into place: drop the saved manual drag POSITIONS so the next re-render
-  // re-aligns every card by the clean auto-layout. Card size (aigWidthScale) and zoom (aigZoom) are
-  // left untouched — only positions reset. This clears a POSITION override, NOT orientation (which
-  // stays in-memory in _aigManualOrient and is never persisted) — kept out of the orientation setters
-  // so they remain storage-free.
-  function _aigSnapPositionsToLayout() {
-    try { if (_aigPosKey) localStorage.removeItem(_aigPosKey); } catch (e) { /* ignore */ }
-  }
   function _setGraphOrientation(o) {
     if (o !== 'LR' && o !== 'TB') return;
     _aigManualOrient = o;        // transient manual override — holds until the next dock switch
     _aigUserLayout = true;
-    // The alignment buttons also snap moved studies back into the clean auto-layout for the chosen
-    // orientation (position reset only — see _aigSnapPositionsToLayout).
-    _aigSnapPositionsToLayout();
     if (_lastDagArgs) _renderInvestigationDag(_lastDagArgs[0], _lastDagArgs[1], _lastDagArgs[2]);
   }
   window._setGraphOrientation = _setGraphOrientation;
@@ -440,7 +421,6 @@
   function _resetGraphOrientation() {
     _aigManualOrient = null;
     _aigUserLayout = false;
-    _aigSnapPositionsToLayout();  // snap moved studies back to auto-layout (position reset only)
     if (_lastDagArgs) _renderInvestigationDag(_lastDagArgs[0], _lastDagArgs[1], _lastDagArgs[2]);
   }
   window._resetGraphOrientation = _resetGraphOrientation;
@@ -3683,14 +3663,8 @@
     var w = pop.getBoundingClientRect().width || 300;
     pop.style.left = Math.round(Math.max(8, Math.min(r.left, window.innerWidth - w - 12)) + window.scrollX) + 'px';
     pop.style.top = Math.round(r.bottom + 6 + window.scrollY) + 'px';
-    // The popover is position:absolute (anchored to the document), so a page
-    // scroll moves it WITH its anchor — no need to dismiss on scroll, and doing
-    // so broke reading a tall popover (the user scrolls the page to see more and
-    // it vanishes). Close only on an outside mousedown or Escape; a tall popover
-    // scrolls internally (max-height in .reg-infopop CSS).
-    var close = function (ev) { if (ev && ev.target && pop.contains(ev.target)) return; pop.remove(); document.removeEventListener('mousedown', close); document.removeEventListener('keydown', onKey); };
-    function onKey(ev) { if (ev.key === 'Escape') close(); }
-    setTimeout(function () { document.addEventListener('mousedown', close); document.addEventListener('keydown', onKey); }, 0);
+    var close = function (ev) { if (pop.contains(ev.target)) return; pop.remove(); document.removeEventListener('mousedown', close); window.removeEventListener('scroll', close, true); };
+    setTimeout(function () { document.addEventListener('mousedown', close); window.addEventListener('scroll', close, true); }, 0);
   }
   window._regInfoPop = _regInfoPop;
 
@@ -11373,26 +11347,13 @@
       mountEl.innerHTML = '<p class="empty-state">No investigations declared. Author one at <code>investigations/&lt;name&gt;/investigation.yaml</code>.</p>';
       return;
     }
-    window._invTableIndex = {};
-    var _invSavedW = (window._invColWidths ? window._invColWidths() : {});
-    var _invDefW = { 0: '300px', 1: '140px', 2: '82px', 4: '130px' }; // col 3 (Question) flexes
-    var _invCols = '';
-    for (var _ci = 0; _ci < 5; _ci++) {
-      var _cw = _invSavedW[_ci] ? (_invSavedW[_ci] + 'px') : (_invDefW[_ci] || '');
-      _invCols += '<col' + (_cw ? ' style="width:' + _cw + '"' : '') + '>';
-    }
     var th = [['Name', 'left'], ['Status', 'left'], ['Studies', 'right'], ['Question', 'left'], ['Shortcuts', 'left']]
-      .map(function (c, i) {
-        var resizer = (i < 4)
-          ? '<span class="inv-col-resizer" data-col="' + i + '" title="Drag to resize column" ' +
-            'style="position:absolute;top:0;right:0;width:8px;height:100%;cursor:col-resize;z-index:3"></span>'
-          : '';
+      .map(function (c) {
         return '<th style="text-align:' + c[1] + ';position:sticky;top:0;background:#f8fafc;padding:7px 10px;' +
           'font-size:0.78em;text-transform:uppercase;letter-spacing:0.03em;color:#475569;' +
-          'border-bottom:1px solid #e5e7eb;white-space:nowrap">' + c[0] + resizer + '</th>';
+          'border-bottom:1px solid #e5e7eb;white-space:nowrap">' + c[0] + '</th>';
       }).join('');
     var rows = items.map(function (iset) {
-      window._invTableIndex[iset.name] = iset;
       var closed = (iset.status === 'archived' || iset.status === 'closed' || iset.closed === true);
       var derivedClosed = closed && iset.closure_source === 'derived';
       var archived = iset.status === 'archived';
@@ -11415,227 +11376,20 @@
       return '<tr data-row-text="' + _esc(rowText) + '" onclick="_showInvestigationWorkspace(\'' + _esc(iset.name) + '\')" ' +
         'style="cursor:pointer;border-bottom:1px solid #f1f5f9' + (archived ? ';opacity:0.72' : '') + '" ' +
         'onmouseover="this.style.background=\'#f8fafc\'" onmouseout="this.style.background=\'\'">' +
-        '<td title="' + _esc(iset.title || iset.name) + '" style="padding:7px 10px;font-weight:600;color:#1e293b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + _esc(iset.title || iset.name) + '</td>' +
-        '<td style="padding:7px 10px;white-space:nowrap">' +
-          '<span onclick="window._invShowStatusExplain(event,\'' + _esc(iset.name) + '\')" style="cursor:pointer" title="Why this status? — click to explain">' + statusPill + '</span>' +
-        '</td>' +
-        '<td style="padding:7px 10px;text-align:right">' +
-          (iset.n_studies
-            ? '<span onclick="window._invShowStudies(event,\'' + _esc(iset.name) + '\')" title="List the studies" style="cursor:pointer;color:#1e293b;border-bottom:1px dotted #94a3b8">' + iset.n_studies + '</span>'
-            : '<span style="color:#cbd5e1">0</span>') +
-        '</td>' +
-        '<td title="' + _esc(String(iset.question || '').split('\n')[0]) + '" style="padding:7px 10px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (q ? _esc(q) : '<span style="color:#cbd5e1">—</span>') + '</td>' +
+        '<td style="padding:7px 10px;font-weight:600;color:#1e293b">' + _esc(iset.title || iset.name) + '</td>' +
+        '<td style="padding:7px 10px;white-space:nowrap">' + statusPill + '</td>' +
+        '<td style="padding:7px 10px;text-align:right;color:' + (iset.n_studies ? '#1e293b' : '#cbd5e1') + '">' + (iset.n_studies || 0) + '</td>' +
+        '<td style="padding:7px 10px;color:#64748b">' + (q ? _esc(q) : '<span style="color:#cbd5e1">—</span>') + '</td>' +
         '<td style="padding:7px 10px;white-space:nowrap;font-size:0.85em">' +
           window._vivInvLinksHtml(iset) +
         '</td>' +
         '</tr>';
     }).join('');
-    mountEl.innerHTML = '<div style="overflow-x:auto"><table class="inv-table" style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:0.9em;' +
+    mountEl.innerHTML = '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:0.9em;' +
       'background:#fff;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden">' +
-      '<colgroup>' + _invCols + '</colgroup>' +
       '<thead><tr>' + th + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
-    var _invTbl = mountEl.querySelector('table.inv-table');
-    if (_invTbl && window._invColResizeInit) window._invColResizeInit(_invTbl);
   }
   window._renderInvestigationTable = _renderInvestigationTable;
-
-  // ── Investigations-table interactions ────────────────────────────────────
-  // Status-badge → explanation, studies-count → numbered list, row delete,
-  // and draggable column widths. The two popovers reuse the guarded
-  // _regInfoPop (closes on outside click / canvas scroll, but NOT when you
-  // scroll inside it). _invTableIndex caches the rendered rows for lookup.
-  window._invTableIndex = window._invTableIndex || {};
-  function _invStatusColor(s) {
-    s = String(s || '').toLowerCase();
-    if (['passed', 'complete', 'completed', 'closed', 'supported', 'accepted', 'decided', 'evaluated'].indexOf(s) >= 0) return '#16a34a';
-    if (s === 'qualified') return '#0d9488';
-    if (['in_progress', 'running', 'analyzing', 'investigating'].indexOf(s) >= 0) return '#ca8a04';
-    if (['failed', 'refuted', 'invalid', 'blocked'].indexOf(s) >= 0) return '#dc2626';
-    if (s === 'parked') return '#7c3aed';
-    if (['planning', 'planned', 'proposed'].indexOf(s) >= 0) return '#64748b';
-    return '#94a3b8';
-  }
-  window._invStatusColor = _invStatusColor;
-  function _invStatusMeaning(s) {
-    var m = {
-      passed: 'Acceptance criteria met — a concluded, supported result.',
-      complete: 'Work finished.', completed: 'Work finished.',
-      closed: 'Completed and closed.',
-      in_progress: 'Active work — studies are running or being evaluated.',
-      running: 'Simulations are running now.',
-      planning: 'Designed, not yet run.', planned: 'Designed, not yet run.',
-      proposed: 'Proposed, not yet designed.',
-      failed: 'A gate or a simulation failed.',
-      blocked: 'Blocked on a prerequisite.',
-      archived: 'Retired — not an active line of work.',
-      parked: 'Deliberately deferred — a future direction.'
-    };
-    return m[String(s || '').toLowerCase()] || '';
-  }
-  window._invShowStatusExplain = function (ev, name) {
-    if (ev && ev.stopPropagation) ev.stopPropagation();
-    var it = window._invTableIndex[name]; if (!it) return;
-    var eff = it.effective_status || it.status || '—';
-    var e2 = String(eff).toLowerCase();
-    var color = _invStatusColor(eff);
-    var meta = _ISET_TABLE_STATUS_META[eff];
-    var label = (meta && meta.label) || String(eff).replace(/_/g, ' ');
-    function sec(h) { return '<div style="margin-top:8px;padding-top:6px;border-top:1px solid #eef2f7">' + h + '</div>'; }
-    function row(k, v) {
-      if (v == null || v === '') return '';
-      return '<div style="display:flex;gap:10px;justify-content:space-between;margin-top:3px">' +
-        '<span style="color:#64748b">' + _esc(k) + '</span>' +
-        '<span style="font-family:ui-monospace,monospace;text-align:right">' + _esc(String(v)) + '</span></div>';
-    }
-    // The investigation status AGGREGATES its member studies — derive the breakdown.
-    var iset = _isetByName()[name] || {};
-    var slugs = iset.studies || [];
-    var byName = _studyByName();
-    function bucket(s) {
-      var v = String(s.verdict || '').toLowerCase();
-      var e = String(s.effective_status || s.execution_status || s.gate_status || s.status || '').toLowerCase();
-      if (v === 'refuted' || ['failed', 'invalid', 'blocked'].indexOf(e) >= 0) return 'failed';
-      if (['supported', 'qualified'].indexOf(v) >= 0 || ['passed', 'complete', 'completed', 'closed', 'decided', 'evaluated'].indexOf(e) >= 0) return 'done';
-      if (['running', 'analyzing', 'in_progress', 'investigating'].indexOf(e) >= 0) return 'running';
-      if (['planned', 'planning', 'proposed'].indexOf(e) >= 0 || !e) return 'planned';
-      return 'running';
-    }
-    var bcolor = { done: '#16a34a', running: '#ca8a04', planned: '#64748b', failed: '#dc2626' };
-    var tally = { done: 0, running: 0, planned: 0, failed: 0 }, open = [];
-    slugs.forEach(function (sl) {
-      var s = byName[sl] || { name: sl }, b = bucket(s); tally[b]++;
-      if (b !== 'done') open.push({ title: s.title || s.name || sl, b: b });
-    });
-    var parts = [];
-    ['done', 'running', 'planned', 'failed'].forEach(function (k) { if (tally[k]) parts.push(tally[k] + ' ' + k); });
-    var nstud = slugs.length || it.n_studies || 0;
-    var breakdown = nstud
-      ? '<div style="color:#334155;margin:1px 0"><b style="font-weight:600">' + nstud + ' stud' + (nstud === 1 ? 'y' : 'ies') + '</b>'
-        + (parts.length ? ' — ' + _esc(parts.join(' · ')) : '') + '</div>'
-      : '';
-    // WHY this status, in terms of the derivation.
-    var deriv;
-    if (['closed', 'complete', 'completed', 'passed'].indexOf(e2) >= 0)
-      deriv = 'All studies concluded' + ((it.closure_source === 'derived' || it.gate_status_source === 'derived') ? ' — closed by the discovery engine once acceptance was met.' : '.');
-    else if (['planning', 'planned'].indexOf(e2) >= 0)
-      deriv = 'Designed, not yet run.';
-    else if (tally.failed)
-      deriv = tally.failed + ' stud' + (tally.failed === 1 ? 'y' : 'ies') + ' failed/blocked — status reflects the worst member state.';
-    else if (open.length)
-      deriv = 'Stays "' + _esc(label) + '" until the ' + open.length + ' open stud' + (open.length === 1 ? 'y' : 'ies') + ' conclude.';
-    else deriv = '';
-    var derivLine = deriv ? '<div style="color:#475569;margin:0 0 4px;white-space:normal">' + deriv + '</div>' : '';
-    // The open/not-concluded studies = the concrete root cause of a non-terminal status.
-    var openHtml = open.length
-      ? sec('<span style="color:#64748b">' + (tally.failed ? 'Not concluded' : 'Open studies') + '</span>'
-        + open.slice(0, 10).map(function (o) {
-            return '<div style="display:flex;gap:7px;align-items:center;margin-top:2px;white-space:normal">'
-              + '<span style="flex:none;width:8px;height:8px;border-radius:50%;background:' + bcolor[o.b] + '"></span>'
-              + '<span style="color:#334155">' + _esc(o.title) + '</span>'
-              + '<span style="color:#94a3b8">' + o.b + '</span></div>';
-          }).join('')
-        + (open.length > 10 ? '<div style="color:#94a3b8;margin-top:2px">+' + (open.length - 10) + ' more</div>' : ''))
-      : '';
-    // Engine signals WITH provenance — how the gate/verdict were actually set.
-    var verdict = it.verdict ? (it.verdict + (it.verdict_source ? ' (' + it.verdict_source + ')' : '')) : '';
-    var gate = it.gate_status ? (it.gate_status + (it.gate_status_source ? ' (' + it.gate_status_source + ')' : '')) : '';
-    var signals = row('gate', gate) + row('verdict', verdict)
-      + row('evaluation', it.evaluation_status) + row('simulation', it.simulation_status)
-      + row('confidence', it.confidence) + row('blocked by', it.blocked_by);
-    var phaseLine = (it.phase || it.last_run)
-      ? '<div style="color:#64748b;margin:1px 0">'
-        + (it.phase ? 'phase <b style="color:#334155;font-weight:600">' + _esc(it.phase) + '</b>' : '')
-        + (it.phase && it.last_run ? ' · ' : '')
-        + (it.last_run ? 'last run ' + _esc(String(it.last_run)) : '') + '</div>'
-      : '';
-    var excerpt = it.conclusions_excerpt
-      ? sec('<span style="color:#64748b">Conclusions so far</span>'
-        + '<div style="color:#475569;margin-top:2px;white-space:normal">' + _esc(String(it.conclusions_excerpt).slice(0, 360)) + '</div>')
-      : '';
-    var html = '<div class="reg-infopop-title" style="color:' + color + ';margin-bottom:2px">● ' + _esc(label) + '</div>' +
-      derivLine + breakdown + phaseLine + openHtml +
-      (signals ? sec(signals) : '') + excerpt;
-    window._regInfoPop(ev, html);
-  };
-  window._invCloseStudyPop = function () { var p = document.querySelector('.reg-infopop'); if (p) p.remove(); };
-  window._invShowStudies = function (ev, name) {
-    if (ev && ev.stopPropagation) ev.stopPropagation();
-    var iset = _isetByName()[name] || window._invTableIndex[name] || {};
-    var slugs = iset.studies || [];
-    var byName = _studyByName();
-    var title = iset.title || iset.name || name;
-    var items = slugs.map(function (slug, i) {
-      var s = byName[slug] || { name: slug };
-      var st = s.effective_status || s.verdict || s.execution_status || s.gate_status || s.status || '';
-      var col = _invStatusColor(st);
-      var lbl = _esc(s.title || s.name || slug);
-      return '<li style="margin:2px 0"><a href="#" title="Open study" ' +
-        'onclick="window._invCloseStudyPop();window._openStudyEmbeddedNewTab(\'' + _esc(slug) + '\');return false;" ' +
-        'style="display:flex;gap:7px;align-items:center;text-decoration:none;color:#1e293b;padding:2px 0">' +
-        '<span style="color:#94a3b8;min-width:16px;text-align:right">' + (i + 1) + '.</span>' +
-        '<span style="flex:none;width:8px;height:8px;border-radius:50%;background:' + col + '" title="' + _esc(st || 'status unknown') + '"></span>' +
-        '<span style="white-space:normal">' + lbl + '</span></a></li>';
-    }).join('');
-    var html = '<div class="reg-infopop-title">' + slugs.length + ' stud' + (slugs.length === 1 ? 'y' : 'ies') +
-      ' · ' + _esc(title) + '</div>' +
-      (slugs.length ? '<ul class="reg-infopop-list">' + items + '</ul>'
-        : '<div style="color:#94a3b8">No studies declared.</div>');
-    window._regInfoPop(ev, html);
-  };
-  window._invDelete = function (ev, name, title) {
-    if (ev && ev.stopPropagation) ev.stopPropagation();
-    if (window._closeRowShortcuts) window._closeRowShortcuts();
-    title = title || (window._invTableIndex[name] || {}).title || name;
-    var msg = 'Delete investigation "' + title + '"?\n\nThis removes investigations/' + name +
-      '/ from the workspace and cannot be undone.';
-    var doDelete = function () {
-      apiFetch('POST', '/api/investigation-delete', { name: name })
-        .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b }; }); })
-        .then(function (res) {
-          if (!res.ok) throw new Error((res.b && res.b.error) || 'request failed');
-          if (window._showToast) window._showToast('Deleted investigation "' + name + '"');
-          if (typeof window._loadInvestigationSets === 'function') window._loadInvestigationSets();
-          else if (typeof window._loadInvestigations === 'function') window._loadInvestigations();
-        })
-        .catch(function (e) {
-          if (window._showToast) window._showToast('Delete failed: ' + e.message); else window.alert('Delete failed: ' + e.message);
-        });
-    };
-    if (window._confirmModal) window._confirmModal(msg).then(function (ok) { if (ok) doDelete(); });
-    else if (window.confirm(msg)) doDelete();
-  };
-  // Column resize: drag the divider at a header's right edge; widths persist in
-  // localStorage (keyed by column index) and are restored on each render.
-  var _INV_COL_LS = 'vivInvColWidths';
-  function _invColWidths() {
-    try { return JSON.parse(localStorage.getItem(_INV_COL_LS) || '{}') || {}; } catch (_) { return {}; }
-  }
-  window._invColWidths = _invColWidths;
-  function _invColResizeInit(table) {
-    if (!table) return;
-    var cols = table.querySelectorAll('colgroup > col');
-    table.querySelectorAll('th .inv-col-resizer').forEach(function (h) {
-      h.addEventListener('mousedown', function (ev) {
-        ev.preventDefault(); ev.stopPropagation();
-        var idx = parseInt(h.getAttribute('data-col'), 10);
-        var col = cols[idx]; if (!col) return;
-        var th = h.closest('th');
-        var startX = ev.clientX, startW = th.getBoundingClientRect().width;
-        document.body.style.cursor = 'col-resize'; document.body.style.userSelect = 'none';
-        function onMove(e) { col.style.width = Math.max(60, startW + (e.clientX - startX)) + 'px'; }
-        function onUp() {
-          document.removeEventListener('mousemove', onMove);
-          document.removeEventListener('mouseup', onUp);
-          document.body.style.cursor = ''; document.body.style.userSelect = '';
-          var w = _invColWidths(); w[idx] = Math.round(parseFloat(col.style.width) || th.getBoundingClientRect().width);
-          try { localStorage.setItem(_INV_COL_LS, JSON.stringify(w)); } catch (_) {}
-        }
-        document.addEventListener('mousemove', onMove);
-        document.addEventListener('mouseup', onUp);
-      });
-    });
-  }
-  window._invColResizeInit = _invColResizeInit;
 
   // Client-side filter for the Investigations landing list. UNIFIED with the
   // side-rail studies search (same _tokensMatch engine, same AND-first/OR-
@@ -12768,21 +12522,12 @@
     }
 
     // Build the visible sections AND a plain-text copy payload (one line per item,
-    // ready to paste straight to Claude). Each section carries a severity rank so
-    // the tab can lead with what matters and tuck the low-priority backlog behind
-    // an expander (0=high, 1=medium, 2=low).
-    var _SR = { high: 0, medium: 1, low: 2 };
+    // ready to paste straight to Claude).
     var copyLines = [];
     var sections = flaggedChecks.map(function (c) {
       var help = HELP[c.kind] || '';
       var items = byKindItems[c.kind] || [];
       var flagged = c.flagged || items.length || 0;
-      var groupLabel = c.issue_label || c.label || c.kind;
-      // Section severity = worst (lowest-rank) of its items; fall back to the
-      // check's own severity when the scan gave a count but no per-item detail.
-      var rank = items.length
-        ? items.reduce(function (m, it) { var r = _SR[it.severity]; return (r != null && r < m) ? r : m; }, 3)
-        : (_SR[c.severity] != null ? _SR[c.severity] : 1);
       var lis;
       if (items.length) {
         lis = items.map(function (it) {
@@ -12793,7 +12538,7 @@
           var studyTag = (it.study && it.title && it.title.indexOf(it.study) < 0)
             ? ' <span class="muted" style="font-size:0.85em">· ' + _esc(it.study) + '</span>' : '';
           // plain-text copy line
-          var ct = '- [' + groupLabel + '] ' + (it.title || it.ref || it.kind || '');
+          var ct = '- [' + (c.label || c.kind) + '] ' + (it.title || it.ref || it.kind || '');
           if (it.study && (!it.title || it.title.indexOf(it.study) < 0)) ct += ' (' + it.study + ')';
           if (it.detail) ct += ' — ' + it.detail;
           if (it.action_hint) ct += ' · ' + it.action_hint;
@@ -12803,63 +12548,24 @@
           var link = ref
             ? '<a href="#" onclick="_openStudyInsideInvestigation(\'' + _esc(ref) + '\',\'conclusions\');return false;" style="color:#2563eb;text-decoration:none">' + label + ' →</a>'
             : '<a href="#" onclick="window._aigOpenDecisionsTab&&window._aigOpenDecisionsTab();return false;" style="color:#2563eb;text-decoration:none">' + label + ' →</a>';
-          // Bridged discovery-cycle fix (if this item maps to a GenerationRequest):
-          // a gate badge + a "Fix with agent" dispatch button. Absent in a
-          // snapshot (no fix backend) or for deterministic re-run-only kinds.
-          var fx = (window._naFixMap || {})[(it.kind || '') + '|' + ref];
-          var fixHtml = '';
-          if (fx) {
-            var auto = fx.gate === 'auto';
-            var badge = '<span title="discovery-cycle fix: ' + _esc(fx.kind)
-              + (fx.skill ? ' (skill ' + _esc(fx.skill) + ')' : '') + '" '
-              + 'style="font-size:0.78em;font-weight:600;border-radius:5px;padding:1px 6px;margin-right:6px;'
-              + (auto ? 'color:#166534;background:#dcfce7;border:1px solid #bbf7d0'
-                      : 'color:#92400e;background:#fef3c7;border:1px solid #fde68a') + '">'
-              + (auto ? '⚡ auto-fix' : '✋ review') + ' · ' + _esc(fx.kind) + '</span>';
-            var fixBtn = '<button type="button" class="na-fix-btn" data-sk="' + _esc(it.kind || '')
-              + '" data-ref="' + _esc(ref) + '" onclick="_naFixItem(this)" '
-              + 'style="font-size:0.78em;font-weight:600;color:#2563eb;background:#eff6ff;'
-              + 'border:1px solid #dbeafe;border-radius:5px;padding:1px 7px;cursor:pointer">🔧 Fix with agent</button>';
-            fixHtml = '<div style="margin-top:3px">' + badge + fixBtn + '</div>';
-          }
           return '<li style="margin-top:4px;font-size:0.92em;line-height:1.3">'
             + link + studyTag
             + (detail ? '<span style="color:#475569;word-break:break-word"> — ' + detail + '</span>' : '')
             + (hint ? '<span style="color:#aab4c0;font-size:0.92em"> · ' + hint + '</span>' : '')
-            + fixHtml
             + '</li>';
         }).join('');
       } else {
         // Flagged but the scan gave no per-item detail — surface count + a route.
-        copyLines.push('- [' + groupLabel + '] ' + flagged + ' flagged (see Decisions tab for detail)');
+        copyLines.push('- [' + (c.label || c.kind) + '] ' + flagged + ' flagged (see Decisions tab for detail)');
         lis = '<li style="margin-top:4px;font-size:0.9em;color:#64748b">' + flagged + ' flagged — '
           + '<a href="#" onclick="window._aigOpenDecisionsTab&&window._aigOpenDecisionsTab();return false;" style="color:#2563eb;text-decoration:none">open Decisions →</a></li>';
       }
-      var sevDot = rank === 0 ? '#dc2626' : (rank === 1 ? '#d97706' : '#94a3b8');
-      var html = '<div style="margin-top:10px">'
-        + '<div style="font-weight:600;color:#b45309;font-size:0.92em;display:flex;align-items:baseline;gap:6px"' + (help ? ' title="' + _esc(help) + '"' : '') + '>'
-          + '<span style="flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:' + sevDot + ';display:inline-block;transform:translateY(-1px)"></span>'
-          + '<span>' + _esc(groupLabel) + ' <span class="muted" style="font-weight:400">· ' + flagged + '</span></span></div>'
+      return '<div style="margin-top:10px">'
+        + '<div style="font-weight:600;color:#b45309;font-size:0.92em"' + (help ? ' title="' + _esc(help) + '"' : '') + '>'
+          + _esc(c.label || c.kind) + ' <span class="muted" style="font-weight:400">· ' + flagged + '</span></div>'
         + '<ul style="margin:3px 0 0;padding:0;list-style:none">' + lis + '</ul>'
         + '</div>';
-      return { rank: rank, html: html };
-    });
-    // Lead with the highest-severity sections; collapse the low-priority (rank 2)
-    // backlog behind an expander so a flood of low items can't bury the real work.
-    sections.sort(function (a, b) { return a.rank - b.rank; });
-    var primary = sections.filter(function (s) { return s.rank <= 1; });
-    var backlog = sections.filter(function (s) { return s.rank === 2; });
-    var sectionsHtml = primary.map(function (s) { return s.html; }).join('');
-    if (backlog.length) {
-      var backlogCount = backlog.reduce(function (n, s) {
-        var m = /·\s*(\d+)/.exec(s.html); return n + (m ? parseInt(m[1], 10) : 1);
-      }, 0);
-      sectionsHtml += '<details style="margin-top:11px">'
-        + '<summary style="cursor:pointer;color:#64748b;font-size:0.9em;font-weight:600;list-style:none">'
-          + '▸ ' + backlogCount + ' low-priority item' + (backlogCount === 1 ? '' : 's') + ' (' + backlog.length + ' check' + (backlog.length === 1 ? '' : 's') + ')</summary>'
-        + '<div style="margin-top:2px;opacity:0.9">' + backlog.map(function (s) { return s.html; }).join('') + '</div>'
-        + '</details>';
-    }
+    }).join('');
 
     var invName = (d.investigation || window._currentIset || '').toString();
     var copyText = 'Needs attention — investigation "' + invName + '" (' + total + ' item' + (total === 1 ? '' : 's') + '):\n' + copyLines.join('\n');
@@ -12870,16 +12576,11 @@
         + '<span style="font-weight:700;color:#b45309">⚠ ' + total + ' need' + (total === 1 ? 's' : '') + ' attention</span>'
         + '<span style="display:flex;align-items:center;gap:10px">'
           + (memberCount != null ? '<span class="muted" style="font-size:0.9em;white-space:nowrap">' + memberCount + ' member stud' + (memberCount === 1 ? 'y' : 'ies') + ' scanned</span>' : '')
-          + ((window._naFixSummary && window._naFixSummary.auto_fixable > 0)
-              ? '<button type="button" class="na-autofix-btn" onclick="_naRunAutoFix(this)" '
-                + 'title="Dispatch the safe (auto-gated) fixes to the discovery-cycle auditing agent" '
-                + 'style="font-size:0.84em;font-weight:600;color:#166534;background:#dcfce7;border:1px solid #bbf7d0;border-radius:6px;padding:3px 9px;cursor:pointer;white-space:nowrap">⚡ Run auto-fixes (' + window._naFixSummary.auto_fixable + ')</button>'
-              : '')
           + '<button type="button" class="na-copy-btn" data-copy="' + copyAttr + '" onclick="_naCopy(this)" title="Copy the list as plain text — to paste straight to Claude" '
             + 'style="font-size:0.84em;font-weight:600;color:#2563eb;background:#eff6ff;border:1px solid #dbeafe;border-radius:6px;padding:3px 9px;cursor:pointer;white-space:nowrap">⧉ Copy</button>'
         + '</span>'
       + '</div>'
-      + sectionsHtml
+      + sections
       + (passingCount > 0 ? '<div class="muted" style="font-size:0.86em;margin-top:11px">✓ ' + passingCount + ' other check' + (passingCount === 1 ? '' : 's') + ' clear</div>' : '')
       + '<div style="margin-top:9px;padding-top:7px;border-top:1px solid #f1f5f9">'
         + '<a href="#" onclick="window._aigOpenDecisionsTab&&window._aigOpenDecisionsTab();return false;" '
@@ -12992,13 +12693,8 @@
         // something was actually evaluated — otherwise "No studies yet" / "No runs
         // yet", a neutral state, not a validated pass. Drives the tab's tooltip.
         var _q = _naQuietState(d.summary);
-        // Best-effort: load the bridged fix-requests (live only; a published
-        // snapshot 404s → no fix UI, which is correct) so each item can show its
-        // mapped discovery-cycle fix + gate, then render.
-        _naLoadFixRequests(name).then(function () {
-          var m = document.getElementById('inv-attention-mount');
-          if (m) m.innerHTML = _aigScanBodyHtml(d);
-        });
+        var m = document.getElementById('inv-attention-mount');
+        if (m) m.innerHTML = _aigScanBodyHtml(d);
         // Reflect the flagged count on the tab button (amber badge when > 0),
         // and never let a quiet/never-run investigation read as a validated pass.
         var tb = document.querySelector('.inv-brief-tab[onclick*="attention"]');
@@ -13020,106 +12716,6 @@
       }).catch(function () { _clear('Needs-attention scan unavailable.'); });
   }
   window._renderInvNeedsAttention = _renderInvNeedsAttention;
-
-  // Load the needs-attention items bridged to typed discovery-cycle fix-requests
-  // (GET /api/needs-attention-requests/<slug>) and index them by scan_kind|ref so
-  // _aigScanBodyHtml can annotate each item with its mapped fix + gate. Live-only
-  // and best-effort: a published snapshot has no fix backend, so a 404 just leaves
-  // the map empty and no fix affordances render. Always resolves.
-  function _naLoadFixRequests(name) {
-    window._naFixMap = {}; window._naFixSummary = null; window._naFixName = name;
-    return fetch('/api/needs-attention-requests/' + encodeURIComponent(name),
-                 {headers: {Accept: 'application/json'}})
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (rq) {
-        if (!rq) return;
-        window._naFixSummary = {name: name, auto_fixable: rq.auto_fixable || 0,
-                                total: rq.total || 0};
-        var map = {};
-        (rq.requests || []).forEach(function (req) {
-          var pv = req.provenance || {};
-          map[(pv.scan_kind || '') + '|' + (pv.ref || '')] =
-            {kind: req.kind, gate: req.gate, skill: req.skill || ''};
-        });
-        window._naFixMap = map;
-      })
-      .catch(function () { /* best-effort */ });
-  }
-
-  // A brief bottom-right toast for fix-dispatch outcomes.
-  function _naToast(msg, warn) {
-    try {
-      var t = document.createElement('div');
-      t.textContent = msg;
-      t.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:9999;max-width:360px;'
-        + 'padding:10px 14px;border-radius:8px;font-size:0.9em;line-height:1.35;'
-        + 'box-shadow:0 2px 10px rgba(0,0,0,0.18);color:#fff;background:'
-        + (warn ? '#b45309' : '#166534');
-      document.body.appendChild(t);
-      setTimeout(function () { t.style.transition = 'opacity .4s'; t.style.opacity = '0'; }, 3600);
-      setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 4200);
-    } catch (e) { /* no-op */ }
-  }
-
-  // Summarize a /autofix or /fix outcome payload into a one-line toast.
-  function _naFixOutcomeMsg(j) {
-    if (!j) return {msg: 'No response from the fix agent.', warn: true};
-    if (j.filler_configured === false) {
-      return {msg: 'No auto-fix agent is configured ($VIVA_FILLER_CMD). '
-        + 'The fixes are queued for review in the discovery cycle.', warn: true};
-    }
-    var outs = j.outcomes || (j.outcome ? [j.outcome] : []);
-    var applied = outs.filter(function (o) { return o && o.outcome === 'applied'; }).length;
-    var queued = outs.filter(function (o) { return o && o.outcome === 'queued_for_review'; }).length;
-    var errs = outs.filter(function (o) { return o && o.outcome === 'error'; }).length;
-    if (!outs.length && j.found === false) return {msg: 'That item is no longer flagged.', warn: true};
-    return {msg: 'Auto-fix: ' + applied + ' applied, ' + queued + ' queued, ' + errs + ' error(s).',
-            warn: errs > 0 && applied === 0};
-  }
-
-  // "Run auto-fixes" — dispatch the safe (auto-gated) bridged fixes to the
-  // discovery-cycle filler / auditing agent, then re-scan so cleared items drop.
-  function _naRunAutoFix(btn) {
-    var name = (window._naFixSummary && window._naFixSummary.name) || window._currentIset;
-    if (!name) return;
-    var label = btn && btn.textContent;
-    if (btn) { btn.disabled = true; btn.textContent = '… running'; }
-    apiFetch('POST', '/api/needs-attention/' + encodeURIComponent(name) + '/autofix', {})
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        var o = _naFixOutcomeMsg(j); _naToast(o.msg, o.warn);
-        _renderInvNeedsAttention(name);
-      })
-      .catch(function () {
-        _naToast('Auto-fix failed to dispatch.', true);
-        if (btn) { btn.disabled = false; btn.textContent = label || '⚡ Run auto-fixes'; }
-      });
-  }
-  window._naRunAutoFix = _naRunAutoFix;
-
-  // Per-item "Fix with agent" — dispatch ONE needs-attention item (the click is
-  // the gate, so it fills even a normally review-gated kind), then re-scan.
-  function _naFixItem(btn) {
-    if (!btn) return;
-    var name = window._naFixName || window._currentIset;
-    var sk = btn.getAttribute('data-sk') || '';
-    var ref = btn.getAttribute('data-ref') || '';
-    if (!name) return;
-    var label = btn.textContent;
-    btn.disabled = true; btn.textContent = '… fixing';
-    apiFetch('POST', '/api/needs-attention/' + encodeURIComponent(name) + '/fix',
-             {scan_kind: sk, ref: ref})
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        var o = _naFixOutcomeMsg(j); _naToast(o.msg, o.warn);
-        _renderInvNeedsAttention(name);
-      })
-      .catch(function () {
-        _naToast('Fix failed to dispatch.', true);
-        btn.disabled = false; btn.textContent = label || '🔧 Fix with agent';
-      });
-  }
-  window._naFixItem = _naFixItem;
 
   // "Run unblocked" — kick off every variant in the current investigation
   // whose required-before-run gates are satisfied. POSTs to start a
@@ -13994,240 +13590,6 @@
       .catch(function () {});
   }
 
-  // ---- Card-graph direct manipulation (investigation DAG) ----
-  // (A) RESIZE the SELECTED card from its right edge to set the GLOBAL card width for all
-  //     cards (drives aigWidthScale via _setAigWidthScale — the same knob as the width slider).
-  // (B) DRAG any card to reposition, with snap-to-grid, persisted per investigation. Only a
-  //     drag past a small threshold moves a card, so click-to-select / dblclick-to-open still
-  //     fire. _renderInvestigationDag applies the saved position map over the computed layout
-  //     (below) so manual placement survives re-renders, and edges redraw from the moved spots.
-  var _AIG_SNAP = 16;              // snap grid (layout px)
-  var _AIG_RESIZE_EDGE = 12;       // px from the selected card's right edge = resize handle
-  var _aigBandCardW = 150;         // _opts.cardW of the current band (set each render; resize -> scale)
-  var _aigPosKey = 'aig-card-pos:investigation';   // per-investigation localStorage key (set each render)
-  function _aigLoadPos() { try { return JSON.parse(localStorage.getItem(_aigPosKey) || '{}') || {}; } catch (e) { return {}; } }
-  function _aigSavePos(m) { try { localStorage.setItem(_aigPosKey, JSON.stringify(m)); } catch (e) {} }
-  var _aigRenderCtx = null;        // {pos, studies, CARD_W, gap} — for live collision during a drag
-  function _aigResolveOverlaps(pos, studies, CARD_W, gap, fixedSlug) {
-    // Iteratively separate overlapping card rectangles (CARD_W × measured height, + gap margin),
-    // pushing along the axis of LEAST overlap so cards never sit on top of each other. fixedSlug
-    // (optional) stays put and others yield around it (drag: the held card is fixed). Mutates
-    // pos[].x/y only — the caller writes the DOM. Returns true if anything moved.
-    var it, i, j, changed = false;
-    for (it = 0; it < 40; it++) {
-      var any = false;
-      for (i = 0; i < studies.length; i++) {
-        for (j = i + 1; j < studies.length; j++) {
-          var a = pos[studies[i].name], b = pos[studies[j].name];
-          if (!a || !b) continue;
-          var ah = a.h || 120, bh = b.h || 120;
-          var ox = Math.min(a.x + CARD_W, b.x + CARD_W) - Math.max(a.x, b.x) + gap;  // x-overlap (+gap)
-          var oy = Math.min(a.y + ah, b.y + bh) - Math.max(a.y, b.y) + gap;          // y-overlap (+gap)
-          if (ox <= 0 || oy <= 0) continue;        // already separated (with margin)
-          var af = (studies[i].name === fixedSlug), bf = (studies[j].name === fixedSlug);
-          if (af && bf) continue;
-          any = true; changed = true;
-          if (ox < oy) {                            // least overlap on X → push apart horizontally
-            var dx = (a.x <= b.x) ? ox : -ox;
-            if (af) b.x += dx; else if (bf) a.x -= dx; else { a.x -= dx / 2; b.x += dx / 2; }
-          } else {                                  // push apart vertically
-            var dy = (a.y <= b.y) ? oy : -oy;
-            if (af) b.y += dy; else if (bf) a.y -= dy; else { a.y -= dy / 2; b.y += dy / 2; }
-          }
-        }
-      }
-      if (!any) break;
-    }
-    // No clamp to 0 here — a left/top wall would jam cards against the edge instead of letting them
-    // separate. The render pass shifts the whole graph back on-canvas if the min goes past the padding.
-    return changed;
-  }
-  var _aigRevealKey = 'aig-card-reveal:investigation';   // per-investigation reveal (extra clamp lines) store
-  function _aigLoadReveal() { try { return JSON.parse(localStorage.getItem(_aigRevealKey) || '{}') || {}; } catch (e) { return {}; } }
-  function _aigSaveReveal(m) { try { localStorage.setItem(_aigRevealKey, JSON.stringify(m)); } catch (e) {} }
-  function _aigApplyReveal(node, boost) {
-    // Reveal more of the cut-off Asks/Finds text as the card gets BIGGER: relax each clamped section's
-    // line-clamp by (a) a WIDTH bonus that grows with the global card width (aigWidthScale) — so widening
-    // a card shows more text, not just the same lines reflowed wider — plus (b) the per-card bottom-edge
-    // reveal `boost`. A total >= 40 shows the full text. boost 0 + width 1.0 = the band default.
-    if (!node) return;
-    var ws = (typeof aigWidthScale === 'number') ? aigWidthScale : 1;
-    var widthBonus = Math.round(Math.max(0, ws - 1) * 8);   // +8 lines per +1.0 of width scale
-    node.querySelectorAll('.aig-clamp[data-clamp]').forEach(function (el) {
-      var base = parseInt(el.getAttribute('data-clamp'), 10) || 2;
-      var extra = widthBonus + (boost | 0);
-      var n = (extra >= 40) ? 999 : Math.max(base, base + extra);
-      el.style.webkitLineClamp = String(n);
-      el.style.lineClamp = String(n);
-    });
-  }
-  function _aigStartHeightResize(e, node, slug) {
-    e.preventDefault(); e.stopPropagation();
-    var startY = e.clientY, z = _aigNodeZoom(node);
-    var startBoost = (_aigLoadReveal()[slug]) || 0, cur = startBoost, raf = 0;
-    function flush() { raf = 0; _aigApplyReveal(node, cur); }   // reveal grows the card live as the browser reflows
-    function mm(ev) {
-      var dy = (ev.clientY - startY) / (z || 1);
-      cur = Math.max(0, Math.round(startBoost + dy / 18));      // ~18px of drag per extra line revealed
-      if (!raf) raf = requestAnimationFrame(flush);
-    }
-    function mu() {
-      document.removeEventListener('pointermove', mm, true);
-      document.removeEventListener('pointerup', mu, true);
-      if (raf) cancelAnimationFrame(raf);
-      flush();
-      var r = _aigLoadReveal();
-      if (cur > 0) r[slug] = cur; else delete r[slug];
-      _aigSaveReveal(r);
-      var _hA = _aigCaptureAnchor();   // keep the selected (resized) card fixed in place
-      if (_lastDagArgs) _renderInvestigationDag(_lastDagArgs[0], _lastDagArgs[1], _lastDagArgs[2]);  // re-measure heights + re-resolve overlaps around the taller card
-      _aigRestoreAnchor(_hA);
-    }
-    document.addEventListener('pointermove', mm, true);
-    document.addEventListener('pointerup', mu, true);
-  }
-  function _aigNodeZoom(node) {
-    // Effective on-screen scale = rendered width / layout width (the CSS transform:scale zoom),
-    // read from the DOM so this doesn't depend on the zoom var's scope.
-    var lw = parseFloat(node.style.width) || _aigBandCardW || 150;
-    var rw = node.getBoundingClientRect().width;
-    return (lw > 0 && rw > 0) ? (rw / lw) : 1;
-  }
-  function _aigStartResizeSelected(e, node) {
-    e.preventDefault(); e.stopPropagation();
-    var startX = e.clientX, z = _aigNodeZoom(node);
-    var startLayoutW = parseFloat(node.style.width) || _aigBandCardW;
-    var base = _aigBandCardW || 150, pending = null, raf = 0;
-    function flush() { raf = 0; if (pending != null) { try { _setAigWidthScale(pending); } catch (x) {} pending = null; } }
-    function mm(ev) {
-      var newLayoutW = startLayoutW + (ev.clientX - startX) / (z || 1);
-      pending = newLayoutW / base;               // aigWidthScale = layout width / band base width
-      if (!raf) raf = requestAnimationFrame(flush);
-    }
-    function mu() {
-      document.removeEventListener('pointermove', mm, true);
-      document.removeEventListener('pointerup', mu, true);
-      if (raf) cancelAnimationFrame(raf);
-      flush();
-    }
-    document.addEventListener('pointermove', mm, true);
-    document.addEventListener('pointerup', mu, true);
-  }
-  function _aigStartMove(e, node, slug) {
-    var startX = e.clientX, startY = e.clientY, z = _aigNodeZoom(node);
-    var baseLeft = parseFloat(node.style.left) || 0, baseTop = parseFloat(node.style.top) || 0;
-    var moved = false, pending = null, raf = 0;
-    function flush() {
-      raf = 0;
-      if (!pending) return;
-      var ctx = _aigRenderCtx;
-      if (ctx && ctx.pos[slug]) {
-        ctx.pos[slug].x = pending.x; ctx.pos[slug].y = pending.y;
-        _aigResolveOverlaps(ctx.pos, ctx.studies, ctx.CARD_W, ctx.gap, slug);   // held card fixed; others yield
-        // No wall: if dragging left/up pushed any card past the padding, shift the whole graph back
-        // on-canvas (the held card sticks at the edge, the rest flow the other way) — never clips at 0.
-        var mnX = Infinity, mnY = Infinity;
-        ctx.studies.forEach(function (s) { var p = ctx.pos[s.name]; if (p) { if (p.x < mnX) mnX = p.x; if (p.y < mnY) mnY = p.y; } });
-        var sX = (mnX !== Infinity && mnX < ctx.padX) ? (ctx.padX - mnX) : 0;
-        var sY = (mnY !== Infinity && mnY < ctx.padY) ? (ctx.padY - mnY) : 0;
-        if (sX || sY) ctx.studies.forEach(function (s) { var p = ctx.pos[s.name]; if (p) { p.x += sX; p.y += sY; } });
-        ctx.studies.forEach(function (s) { var p = ctx.pos[s.name]; if (p) { p.node.style.left = p.x + 'px'; p.node.style.top = p.y + 'px'; } });
-      } else {
-        node.style.left = pending.x + 'px'; node.style.top = pending.y + 'px';
-      }
-      pending = null;
-    }
-    function mm(ev) {
-      var dx = (ev.clientX - startX) / (z || 1), dy = (ev.clientY - startY) / (z || 1);
-      if (!moved && (Math.abs(dx) + Math.abs(dy)) < 4) return;   // threshold: a real drag, not a click
-      moved = true; ev.preventDefault();
-      pending = { x: baseLeft + dx, y: baseTop + dy };
-      if (!raf) raf = requestAnimationFrame(flush);
-    }
-    function mu(ev) {
-      document.removeEventListener('pointermove', mm, true);
-      document.removeEventListener('pointerup', mu, true);
-      if (!moved) return;                         // a click (no real drag) → let select/open fire
-      ev.preventDefault(); ev.stopPropagation();
-      if (raf) cancelAnimationFrame(raf);
-      flush();
-      var fx = Math.round((parseFloat(node.style.left) || 0) / _AIG_SNAP) * _AIG_SNAP;
-      var fy = Math.round((parseFloat(node.style.top) || 0) / _AIG_SNAP) * _AIG_SNAP;
-      var m = _aigLoadPos(); m[slug] = { x: fx, y: fy }; _aigSavePos(m);
-      var _dA = _aigCaptureAnchor();   // keep the selected card fixed as the re-render settles
-      if (_lastDagArgs) _renderInvestigationDag(_lastDagArgs[0], _lastDagArgs[1], _lastDagArgs[2]);  // settle at snap + redraw edges
-      _aigRestoreAnchor(_dA);
-    }
-    document.addEventListener('pointermove', mm, true);
-    document.addEventListener('pointerup', mu, true);
-  }
-  function _aigStartCornerResize(e, node, slug) {
-    // Bottom-right corner of the SELECTED card → resize BOTH at once: horizontal drag sets the global
-    // width (aigWidthScale), vertical drag reveals more text (per-card boost).
-    e.preventDefault(); e.stopPropagation();
-    var startX = e.clientX, startY = e.clientY, z = _aigNodeZoom(node);
-    var startLayoutW = parseFloat(node.style.width) || _aigBandCardW, base = _aigBandCardW || 150;
-    var startBoost = (_aigLoadReveal()[slug]) || 0, curBoost = startBoost, pendingW = null, raf = 0;
-    function flush() {
-      raf = 0;
-      var r = _aigLoadReveal(); if (curBoost > 0) r[slug] = curBoost; else delete r[slug]; _aigSaveReveal(r);
-      if (pendingW != null) { try { _setAigWidthScale(pendingW); } catch (x) {} }   // global width (re-renders, re-applies reveal)
-      var live = document.querySelector('.iset-dag-node[data-study="' + _aigCssEsc(slug) + '"]');
-      _aigApplyReveal(live || node, curBoost);                                      // live reveal (covers pure-vertical)
-    }
-    function mm(ev) {
-      var dx = (ev.clientX - startX) / (z || 1), dy = (ev.clientY - startY) / (z || 1);
-      pendingW = (startLayoutW + dx) / base;
-      curBoost = Math.max(0, Math.round(startBoost + dy / 18));
-      if (!raf) raf = requestAnimationFrame(flush);
-    }
-    function mu() {
-      document.removeEventListener('pointermove', mm, true);
-      document.removeEventListener('pointerup', mu, true);
-      if (raf) cancelAnimationFrame(raf);
-      flush();
-      var _cA = _aigCaptureAnchor();   // keep the selected (resized) card fixed in place
-      if (_lastDagArgs) _renderInvestigationDag(_lastDagArgs[0], _lastDagArgs[1], _lastDagArgs[2]);
-      _aigRestoreAnchor(_cA);
-    }
-    document.addEventListener('pointermove', mm, true);
-    document.addEventListener('pointerup', mu, true);
-  }
-  function _aigWireCardManipulation(host) {
-    if (!host || host._aigManipWired) return;
-    host._aigManipWired = true;
-    host.addEventListener('pointerdown', function (e) {
-      if (e.button !== 0 || !e.target.closest) return;
-      var node = e.target.closest('.iset-dag-node[data-study]');
-      if (!node) return;
-      // Leave clicks on interactive sub-elements (buttons, pills, the expand affordance) alone.
-      if (e.target.closest('button, a, [onclick], .aig-more-wrap, .aig-progress-pill, .aig-verdict-pill, .dag-followups-btn')) return;
-      var rect = node.getBoundingClientRect();
-      var sel = node.classList.contains('aig-node-selected');
-      var nearRight = (rect.right - e.clientX) <= _AIG_RESIZE_EDGE;
-      var nearBottom = (rect.bottom - e.clientY) <= _AIG_RESIZE_EDGE;
-      if (sel && nearRight && nearBottom) {
-        _aigStartCornerResize(e, node, node.dataset.study);    // bottom-right corner → width + reveal (diagonal)
-      } else if (sel && nearRight) {
-        _aigStartResizeSelected(e, node);                      // right edge of SELECTED → resize-to-width
-      } else if (sel && nearBottom) {
-        _aigStartHeightResize(e, node, node.dataset.study);    // bottom edge of SELECTED → reveal more text
-      } else {
-        _aigStartMove(e, node, node.dataset.study);            // anywhere else → drag-to-reposition
-      }
-    });
-    host.addEventListener('pointermove', function (e) {   // cursor hint: resize on the selected card's right edge
-      if (!e.target.closest) return;
-      var node = e.target.closest('.iset-dag-node.aig-node-selected');
-      if (!node) return;
-      var rect = node.getBoundingClientRect();
-      var rr = rect.right - e.clientX, rb = rect.bottom - e.clientY;
-      node.style.cursor = (rr <= _AIG_RESIZE_EDGE && rb <= _AIG_RESIZE_EDGE) ? 'nwse-resize'
-                        : (rr <= _AIG_RESIZE_EDGE) ? 'ew-resize'
-                        : (rb <= _AIG_RESIZE_EDGE) ? 'ns-resize' : 'grab';
-    });
-  }
-
   function _renderInvestigationDag(studies, chainsBySlug, studyEdges) {
     _lastDagArgs = [studies, chainsBySlug, studyEdges];
     // Assigned to _layoutAndDraw below; each card's expand toggle calls it to
@@ -14320,37 +13682,6 @@
     }
     studies.forEach(function(s) { if (depth[s.name] === undefined) depth[s.name] = 0; });
 
-    // Grid-pack the LOOSE (disconnected) studies. A study with no in-investigation
-    // prerequisite AND no in-investigation dependent is an isolated node — it carries
-    // no directional relationship, so forcing every loose study into one long depth-0
-    // breadth row reads as a misleading single line. Instead reassign the loose nodes
-    // to a compact ~square GRID of depth-levels (a block below the connected subgraph in
-    // TB / beside it in LR), so only genuinely CONNECTED studies keep the directional
-    // depth flow and the loose cards pack tightly for viewing. Loose nodes have no edges,
-    // so no lines are drawn to them — only their placement changes.
-    (function _gridPackLooseNodes() {
-      var loose = [];
-      studies.forEach(function(s) {
-        var hasParent = dagEdgesFor(s).some(function(p) { return byName[p.study]; });
-        var hasChild = (children[s.name] || []).length > 0;
-        if (!hasParent && !hasChild) loose.push(s);
-      });
-      if (loose.length < 3) return;   // 0–2 loose nodes already read fine as a short row
-      loose.sort(function(a, b) { return a.name.localeCompare(b.name); });
-      var looseSet = {};
-      loose.forEach(function(s) { looseSet[s.name] = true; });
-      // Deepest level occupied by a CONNECTED study — the loose grid starts just past it
-      // (base 0 when every study is loose, so the grid fills from the top).
-      var connMax = -1;
-      studies.forEach(function(s) {
-        if (!looseSet[s.name] && depth[s.name] > connMax) connMax = depth[s.name];
-      });
-      var base = connMax + 1;
-      // ~Square grid: perLevel cards per depth-level (row in TB / column in LR).
-      var perLevel = Math.max(2, Math.ceil(Math.sqrt(loose.length)));
-      loose.forEach(function(s, i) { depth[s.name] = base + Math.floor(i / perLevel); });
-    })();
-
     // Bin by depth.
     var byDepth = {};
     studies.forEach(function(s) {
@@ -14393,9 +13724,6 @@
     // the zoom band. DEPTH_GAP widens a little with the cards so columns don't
     // crowd; BREADTH_GAP (same-depth stacking) stays fixed.
     var CARD_W = Math.round(_opts.cardW * aigWidthScale);
-    // Current band base width + per-investigation position store (for direct manipulation above).
-    _aigBandCardW = _opts.cardW;
-    _aigPosKey = 'aig-card-pos:' + (_dagInvSlug || 'investigation');
     var DEPTH_GAP = Math.round(_opts.xGap * (1 + (aigWidthScale - 1) * 0.5)), BREADTH_GAP = 22;
     var PAD_X = 24, PAD_Y = 16;
     var svgNS = 'http://www.w3.org/2000/svg';
@@ -14704,7 +14032,7 @@
           });
         })(s, chainsBySlug[s.name]);
       }
-      pos[s.name] = { x: x, lx: x, node: node, depth: depth[s.name] };
+      pos[s.name] = { x: x, node: node, depth: depth[s.name] };
     });
 
     // Measure + position + draw, wrapped in a closure so it can RE-RUN. The
@@ -14716,9 +14044,6 @@
     // only for the first synchronous pass (it alone resets the scroll position).
     function _layoutAndDraw(isInitial) {
     // Measure now that content is in the DOM (container is already visible).
-    // Apply each card's saved reveal (extra clamp lines from a bottom-edge drag) BEFORE measuring, so
-    // the measured height includes the revealed text and overlap-resolution spaces around the taller card.
-    (function () { var rev = _aigLoadReveal(); studies.forEach(function (s) { var p = pos[s.name]; if (p) _aigApplyReveal(p.node, rev[s.name] || 0); }); })();
     studies.forEach(function(s) { pos[s.name].h = pos[s.name].node.offsetHeight || 120; });
 
     // -- Pass 2: position the measured axis, then compute the canvas size --
@@ -14772,40 +14097,6 @@
       });
       canvasW = PAD_X * 2 + (depths.length ? depths[depths.length - 1] : 0) * (CARD_W + DEPTH_GAP) + CARD_W;
     }
-
-    // Apply any user-dragged card positions (persisted per investigation, snap-to-grid) over the
-    // computed layout, grow the canvas to fit them, and wire drag/resize once. Edges below redraw
-    // from these positions. A loose OR connected card can be moved; only a drag past the threshold
-    // repositions, so click-to-select / dblclick-to-open still work.
-    (function _aigPlaceSeparateWire() {
-      var saved = _aigLoadPos(), GAP = Math.max(14, BREADTH_GAP);
-      // Reset to the layout baseline (lx from Pass 1, y from Pass 2) so re-renders don't accumulate,
-      // then apply saved (dragged) positions.
-      studies.forEach(function (s) {
-        var p = pos[s.name], sp = saved[s.name]; if (!p) return;
-        p.x = (sp && typeof sp.x === 'number') ? sp.x : (p.lx != null ? p.lx : p.x);
-        if (sp && typeof sp.y === 'number') p.y = sp.y;   // else keep the fresh Pass-2 layout y
-      });
-      // Separate ANY overlaps so cards never sit on top of each other (large/full-detail cards or
-      // manual placement push each other apart), then write the DOM + grow the canvas to fit.
-      _aigResolveOverlaps(pos, studies, CARD_W, GAP, window._aigSelected || null);  // selected card is the fixed anchor; others move around it
-      // No left/top wall: if separation (or a drag) pushed the leftmost/topmost card past the padding,
-      // shift the WHOLE graph back on-canvas so the leftmost sits at PAD_X and the topmost at PAD_Y,
-      // instead of jamming cards against x=0 / y=0 and overlapping there.
-      var minX = Infinity, minY = Infinity;
-      studies.forEach(function (s) { var p = pos[s.name]; if (p) { if (p.x < minX) minX = p.x; if (p.y < minY) minY = p.y; } });
-      var shX = (minX !== Infinity && minX < PAD_X) ? (PAD_X - minX) : 0;
-      var shY = (minY !== Infinity && minY < PAD_Y) ? (PAD_Y - minY) : 0;
-      if (shX || shY) studies.forEach(function (s) { var p = pos[s.name]; if (p) { p.x += shX; p.y += shY; } });
-      studies.forEach(function (s) {
-        var p = pos[s.name]; if (!p) return;
-        p.node.style.left = p.x + 'px'; p.node.style.top = p.y + 'px';
-        if (p.x + CARD_W + PAD_X > canvasW) canvasW = p.x + CARD_W + PAD_X;
-        if (p.y + (p.h || 120) + PAD_Y > canvasH) canvasH = p.y + (p.h || 120) + PAD_Y;
-      });
-      _aigRenderCtx = { pos: pos, studies: studies, CARD_W: CARD_W, gap: GAP, padX: PAD_X, padY: PAD_Y };  // live drag
-    })();
-    _aigWireCardManipulation(nodesHost);
 
     nodesHost.style.width = canvasW + 'px';
     nodesHost.style.height = canvasH + 'px';
@@ -15246,10 +14537,8 @@
     var shell = document.getElementById('investigation-dag-shell');
     if (!shell) return;
     var cw = parseFloat(shell.dataset.canvasW) || 1, ch = parseFloat(shell.dataset.canvasH) || 1;
-    var z = Math.min((shell.clientWidth - 16) / cw, (shell.clientHeight - 16) / ch);
-    // Floor lowered 0.3 -> 0.08 so "fit to screen" can zoom OUT far enough to show ALL cards even for a
-    // large graph with tall full-detail cards (the old 0.3 floor left big graphs clipped).
-    aigZoom = Math.max(0.08, Math.min(1.5, z || 1));
+    var z = Math.min((shell.clientWidth - 10) / cw, (shell.clientHeight - 10) / ch);
+    aigZoom = Math.max(0.3, Math.min(1.5, z || 1));
     _applyAigZoom();
     shell.scrollLeft = 0; shell.scrollTop = 0;
   }
@@ -15409,9 +14698,7 @@
     if (!shell) return;
     var cw = parseFloat(shell.dataset.canvasW) || 1, ch = parseFloat(shell.dataset.canvasH) || 1;
     var z = Math.min((shell.clientWidth - 16) / cw, (shell.clientHeight - 16) / ch);
-    // Floor lowered 0.3 -> 0.08 so Fill-to-screen zooms OUT far enough to show ALL cards even for a large
-    // graph with tall full-detail cards (the 0.3 floor left big graphs clipped / not fully visible).
-    aigZoom = Math.max(0.08, Math.min(2, z || 1));
+    aigZoom = Math.max(0.3, Math.min(2, z || 1));
     _applyAigZoom();
     // Centre the now-fully-visible graph in the viewport.
     shell.scrollLeft = Math.max(0, (cw * aigZoom - shell.clientWidth) / 2);
@@ -16329,9 +15616,6 @@
           '<button ' + _mi + ' onclick="window._closeRowShortcuts();window._vivFiguresOpen(event,\'' + nm + '\')">Open in browser</button>' +
           '<button ' + _mi + ' onclick="window._closeRowShortcuts();window._vivFiguresFromCard(event,\'' + nm + '\')">Download (zip)</button>';
     }
-    items +=
-      _sec('Manage') +
-        '<button ' + _mi + ' onclick="window._invDelete(event,\'' + nm + '\')"><span style="color:#dc2626">Delete investigation…</span></button>';
     return '<span class="inv-row-shortcuts" style="position:relative;display:inline-flex">' +
       '<button type="button" class="btn-mini" aria-haspopup="true" aria-expanded="false" ' +
         'title="Shortcuts — open in the browser or download (report, notebook, figures)" ' +
