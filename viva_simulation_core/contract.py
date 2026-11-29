@@ -211,9 +211,28 @@ def _run_sbml_via_fullreport(sbml: str, engine: str, req: SimulationRequest):
     return results, rep["wall_ms"] / 1e3
 
 
+def _gate_engine(kind: str, engine: str) -> None:
+    from . import engines
+    cap = engines.engine_capability(kind, engine)   # ValueError (lists known) if unknown
+    if cap == "not_applicable":
+        why = ("it is bound to one specific model (biogears = the fixed C++ model; surrogate = "
+               "learned per model, no checkpoint registry)"
+               if engine in engines._MODEL_BOUND else
+               "it is not an SBML trajectory engine")
+        raise engines.EngineNotApplicable(
+            f"engine {engine!r} cannot run this {kind} model: {why}. "
+            f"Applicable engines: {engines.applicable_engines(kind) or sorted(engines._SBML_TRAJECTORY)}.")
+    if cap == "not_installed":
+        extra = engines._SBML_TRAJECTORY.get(engine, (None, engine))[1]
+        raise engines.EngineNotInstalled(
+            f"the {engine!r} engine is not installed. Install it with:\n"
+            f"    pip install 'simulation-core[{extra}]'")
+
+
 def _run(kind: str, payload, engine: str, req: SimulationRequest):
     if kind == "composite":
         return _run_composite(payload, req)
+    _gate_engine(kind, engine)
     if engine in _DELEGATED_TRAJECTORY_ENGINES:
         return _run_sbml_via_fullreport(payload, engine, req)
     runner = _RUNNERS.get(engine)
