@@ -5,7 +5,8 @@ from viva_simulation_core import models_db
 
 
 def _card(species, raw=None):
-    return SimpleNamespace(species=species, raw=raw or {})
+    return SimpleNamespace(species=species, raw=raw or {},
+                           scenario=lambda name: SimpleNamespace(expect={}))
 
 
 def _patch_resolve(monkeypatch, card):
@@ -41,3 +42,30 @@ def test_explicit_card_bounds_used_verbatim():
 def test_no_species_card_gives_empty():
     assert models_db._card_bounds(_card([])) == {}
     assert models_db._card_bounds(SimpleNamespace(raw={})) == {}
+
+
+def test_card_without_expect_is_not_applicable(monkeypatch):
+    _patch_resolve(monkeypatch, _card(["P"]))
+    _, kw = models_db.apply_to_request_kwargs("x", None, {})
+    assert "card_validation" not in kw
+
+
+def test_card_validation_read_failure_is_loud(monkeypatch):
+    import pytest
+
+    def boom(name):
+        raise ValueError("card schema regression")
+
+    card = SimpleNamespace(species=["P"], raw={}, scenario=boom)
+    _patch_resolve(monkeypatch, card)
+    with pytest.raises(ValueError, match="schema regression"):
+        models_db.apply_to_request_kwargs("x", None, {})
+
+
+def test_malformed_expect_is_loud(monkeypatch):
+    import pytest
+    card = SimpleNamespace(species=["P"], raw={},
+                           scenario=lambda n: SimpleNamespace(expect={"P": {"target": 1.0}}))
+    _patch_resolve(monkeypatch, card)
+    with pytest.raises(KeyError):
+        models_db.apply_to_request_kwargs("x", None, {})

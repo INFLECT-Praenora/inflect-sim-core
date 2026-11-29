@@ -112,21 +112,22 @@ def _card_bounds(card: Any) -> dict:
 def _card_validation(slug: str, scenario: str) -> dict | None:
     """``{expect, rel_change_below, watch}`` read off the card for one scenario, or
     ``None`` if the card declares no expected targets (nothing to grade)."""
-    try:
-        card = _registry().get_model(slug)
-        sc = card.scenario(scenario)
-        expect = {sp: {"target": float(e["target"]), "tol": float(e["tol"])}
-                  for sp, e in (getattr(sc, "expect", None) or {}).items()}
-        if not expect:
-            return None
-        return {
-            "expect": expect,
-            "rel_change_below": float((getattr(card, "steady_state", None) or {})
-                                      .get("rel_change_below", 1e-3)),
-            "watch": list(getattr(card, "species", None) or []),
-        }
-    except Exception:  # noqa: BLE001 — grading payload is best-effort, never breaks a run
+    # No try/except: a card that genuinely has no `expect` targets returns None (not
+    # applicable); a card that fails to read/parse must raise, never yield an
+    # uncertified-but-passed run.
+    card = _registry().get_model(slug)
+    sc = card.scenario(scenario)
+    raw_expect = getattr(sc, "expect", None) or {}
+    if not raw_expect:
         return None
+    expect = {sp: {"target": float(e["target"]), "tol": float(e["tol"])}
+              for sp, e in raw_expect.items()}
+    return {
+        "expect": expect,
+        "rel_change_below": float((getattr(card, "steady_state", None) or {})
+                                  .get("rel_change_below", 1e-3)),
+        "watch": list(getattr(card, "species", None) or []),
+    }
 
 
 def apply_to_request_kwargs(slug: str, scenario: str | None, kwargs: dict) -> tuple[str, dict]:
