@@ -61,8 +61,8 @@ class EngineNotApplicable(EngineUnavailable):
 # Engines that integrate an arbitrary SBML/Antimony model to a trajectory:
 # engine -> (wrapper module, extra).
 _SBML_TRAJECTORY: dict[str, tuple[str, str]] = {
-    "tellurium": ("viva_tellurium", "tellurium"),
-    "copasi": ("viva_copasi", "copasi"),
+    "tellurium": ("roadrunner", "tellurium"),   # probe what the direct runner imports
+    "copasi": ("COPASI", "copasi"),
     "pysces": ("viva_pysces", "pysces"),
     "amici": ("viva_amici", "amici"),
 }

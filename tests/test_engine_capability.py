@@ -45,3 +45,13 @@ def test_available_and_applicable_list():
     assert engine_capability("sbml", "tellurium") in {"available", "not_installed"}
     assert "biogears" not in applicable_engines("sbml")
     assert set(applicable_engines("sbml")) <= {"tellurium", "copasi", "pysces", "amici"}
+
+
+def test_tellurium_available_when_roadrunner_importable():
+    pytest.importorskip("roadrunner")
+    assert engine_capability("sbml", "tellurium") == "available"
+
+
+def test_copasi_available_when_COPASI_importable():
+    pytest.importorskip("COPASI")
+    assert engine_capability("sbml", "copasi") == "available"
