@@ -109,6 +109,26 @@ def _card_bounds(card: Any) -> dict:
     return {sp: (0.0, None) for sp in (getattr(card, "species", None) or [])}
 
 
+def _card_validation(slug: str, scenario: str) -> dict | None:
+    """``{expect, rel_change_below, watch}`` read off the card for one scenario, or
+    ``None`` if the card declares no expected targets (nothing to grade)."""
+    try:
+        card = _registry().get_model(slug)
+        sc = card.scenario(scenario)
+        expect = {sp: {"target": float(e["target"]), "tol": float(e["tol"])}
+                  for sp, e in (getattr(sc, "expect", None) or {}).items()}
+        if not expect:
+            return None
+        return {
+            "expect": expect,
+            "rel_change_below": float((getattr(card, "steady_state", None) or {})
+                                      .get("rel_change_below", 1e-3)),
+            "watch": list(getattr(card, "species", None) or []),
+        }
+    except Exception:  # noqa: BLE001 — grading payload is best-effort, never breaks a run
+        return None
+
+
 def apply_to_request_kwargs(slug: str, scenario: str | None, kwargs: dict) -> tuple[str, dict]:
     """Resolve a models-db ``slug`` into ``(antimony_text, request_kwargs)`` for
     :func:`viva_simulation_core.simulate`.
@@ -129,4 +149,9 @@ def apply_to_request_kwargs(slug: str, scenario: str | None, kwargs: dict) -> tu
     out["parameters"] = params
     # Per-key merge: the card supplies defaults, caller overrides only named species.
     out["bounds"] = {**spec["bounds"], **(kwargs.get("bounds") or {})}
+    # Card-grading payload: the chosen scenario's expected steady state + convergence
+    # threshold, read off the card (verify() grades the contract's own run with it).
+    cv = _card_validation(slug, spec.get("scenario") or scenario)
+    if cv:
+        out.setdefault("card_validation", cv)
     return spec["antimony"], out
