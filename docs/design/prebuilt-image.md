@@ -1,15 +1,19 @@
 # Prebuilt compose-api image for simulation-core (design)
 
 Status: **proposal, for review. No image is built by this PR.** The full design (contract, base image, tests,
-registration) is in viva-biogears: `docs/design/prebuilt-image.md` (vivarium-collective/viva-biogears, PR #15). This
-note covers only this repository's layer.
+registration) is in viva-biogears:
+[`docs/design/prebuilt-image.md`](https://github.com/vivarium-collective/viva-biogears/blob/main/docs/design/prebuilt-image.md).
+That base image is built, released and registered (below). This note covers only this repository's layer.
 
 ## Goal
 
 Run a simulation-core composite on compose-api (`compose-api run doc.pbg --simulator <env>`), as the first proof that
-the ARPA-H deliverable runs there. compose-api cannot run it today: nothing from this repo is registered, its composed
-environments cannot build BioGears, and this repo's `Dockerfile`/`Singularity.def` serve the workbench rather than
-compose-api's runner command line (`run <doc> -o <dir> -n <t>`).
+the ARPA-H deliverable runs there. BioGears itself now runs on compose-api: its prebuilt environment `viva-biogears`
+was added in compose-api 0.7.105 and given a compliance case from cluster runs in 0.7.106, and its version 2 (the
+viva-biogears 0.1.1 image) is the default. A simulation-core composite still cannot run: `viva_simulation_core` is in
+no environment, a document cannot mix one entry's classes with another's (0.7.105's note), and this repo's
+`Dockerfile`/`Singularity.def` serve the workbench rather than compose-api's runner command line
+(`run <doc> -o <dir> -n <t>`). So this repo needs its own image.
 
 ## This repo's layer
 
@@ -20,16 +24,30 @@ FROM ghcr.io/vivarium-collective/viva-biogears-compose@sha256:<digest>   # BioGe
 # + inflect-sim-core (viva_simulation_core) and the engines its pinned extras need
 ```
 
+Today's base is viva-biogears 0.1.1 (commit `1a412b3`), digest
+`sha256:c1e88cda89a5e22bc1c790849a3c079bbe17e729382b8e0a8497409fa5397bdd`, which is compose-api's `viva-biogears`
+version 2.
+
 - **Pin coupling.** `pyproject.toml` pins `viva-biogears` at `8d02019...` in the `biogears` extra, and the README
   warns that a `viva-biogears` that does not match `pybiogears` returns silent all-NaN physiology. So the base image
-  digest must be the one built from the viva-biogears and pybiogears commits this repo pins. CI asserts that the
-  base image's recorded `VIVA_BIOGEARS_SHA`/`PYBIOGEARS_SHA` labels equal the pins resolved from `uv.lock`, and
-  fails otherwise.
+  digest must be the one built from the viva-biogears commit this repo pins. The base image records its commits as
+  labels: `org.opencontainers.image.revision` (viva-biogears) and `io.github.vivarium-collective.pybiogears`
+  (pybiogears, the `engine` extra's pin in viva-biogears 0.1.1; pybiogears is not in this repo's `uv.lock`).
+  CI asserts that the revision label equals the `viva-biogears` commit resolved from `uv.lock`, and fails otherwise.
+  The current pin `8d02019` is 28 commits behind 0.1.1 and matches no published base image, so the layer starts by
+  bumping it to `1a412b3` (a change of its own, with this repo's tests). That bump is more than a rev change:
+  0.1.1 requires `bigraph-schema>=1.8.3,<1.8.4`, while this repo's `uv.lock` resolves 1.8.4, so the relock
+  downgrades it.
 - **Install** this package into the base image's venv with `uv pip install` at the pinned commit; do not `uv sync`
-  the workbench extras (the image should not import `vivarium_workbench`, as in viva-pde-particle's image).
-- **Entrypoint**: inherited from the base (`run <doc> -o <dir> -n <t>`). Nothing to add unless the generic runner
-  needs this package's type tables, in which case set `COMPOSE_RUNNER_TYPES` to `viva_simulation_core...:<table>`
-  (to be determined by reading `viva_simulation_core/core.py::build_core`).
+  the workbench extras (the image should not import `vivarium_workbench`, as in viva-pde-particle's image). The base
+  venv holds `process-bigraph==1.11.1` and `bigraph-schema==1.8.3` (viva-biogears' `docker/compose-constraints.txt`,
+  the core compose-api's runner was written for), while this repo requires `process-bigraph>=1.11.2`: the install
+  would replace the base's core, so the image test must run the runner on the result (open question 5).
+- **Entrypoint**: inherited from the base. It `exec`s compose-api's runner (vendored at compose-api 0.7.110) with its
+  arguments, and the runner answers `run <doc> -o <dir> -n <t>`. Because the runner is PID 1, a job stopped with
+  SIGTERM keeps its rows so far when `COMPOSE_CHECKPOINT_SECONDS` is above 0 (with 0 nothing is kept); this layer
+  must not wrap it in another shell. The base sets no `COMPOSE_RUNNER_TYPES`. Set it only if the runner needs this package's type tables, to
+  `viva_simulation_core...:<table>` (to be determined by reading `viva_simulation_core/core.py::build_core`).
 - **Not in scope for the trial image:** the neural-surrogate (torch) tier and tellurium/copasi extras unless the
   first composite needs them; the trial composite is the BioGears sepsis one (`biogears_sepsis`/the
   `biogears-sbml-sepsis` comparison), which this repo's README says needs the real engine.
@@ -41,7 +59,8 @@ building the workbench image):
 
 1. Build the image; run a short real sepsis composite through the entrypoint in docker and check finite, sensible
    vitals in `results_*.pber`.
-2. Run the exact compose-api job contract with `apptainer run --compat --bind exp:/experiment`, same assertion.
+2. Run the exact compose-api job contract with `apptainer run --compat --bind exp:/experiment`, same assertion, and
+   stop a run with SIGTERM to check it keeps its rows (as viva-biogears' `compose-image.yml` does).
 3. Pin-coupling check above.
 4. Push `:sha-<short>` after 1 to 3 pass on main; print the digest in the job summary.
 
@@ -51,7 +70,9 @@ on compose-api's cluster, which only a real submission shows.
 ## Handoff to compose-api
 
 The digest goes to compose-api's maintainers (compose-api-supervisor), who own the `prebuilt` environment entry, its
-compliance case and the release. Nothing in this repo changes compose-api.
+compliance case and the release. Nothing in this repo changes compose-api. viva-biogears went that way: environment
+and manifest entry in compose-api 0.7.105, compliance case from cluster runs in 0.7.106, then each image registered by
+digest as a version (`compose-api environments create`, then `environments default`).
 
 ## Open questions
 
@@ -61,3 +82,6 @@ compliance case and the release. Nothing in this repo changes compose-api.
 3. Ghcr push rights for this repo's Actions under `inflect-praenora` (package Actions access).
 4. The existing `build-and-push.yml` is generated from viva-template and must not be edited by hand; the new
    workflow carries no template stamp, as viva-pde-particle's does.
+5. Does the runner work on the `process-bigraph` this repo requires (>= 1.11.2) after it replaces the base's 1.11.1,
+   and on the `bigraph-schema` the image ends up with (base 1.8.3; viva-biogears 0.1.1 caps it below 1.8.4), or
+   must this repo accept the base's versions in the image? (Answered by the contract test.)
