@@ -127,5 +127,6 @@ def apply_to_request_kwargs(slug: str, scenario: str | None, kwargs: dict) -> tu
     # Scenario initial conditions as parameter overrides; caller's own params win.
     params = {**spec["initials"], **(out.get("parameters") or {})}
     out["parameters"] = params
-    out.setdefault("bounds", dict(spec["bounds"]))
+    # Per-key merge: the card supplies defaults, caller overrides only named species.
+    out["bounds"] = {**spec["bounds"], **(kwargs.get("bounds") or {})}
     return spec["antimony"], out
