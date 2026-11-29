@@ -48,6 +48,7 @@ executive:
 
 studies:
   - 00-contract
+  - 01-curated-models
 
 acceptance_criteria:
   - study: 00-contract
@@ -55,6 +56,7 @@ acceptance_criteria:
 
 at_a_glance:
   - {study: 00-contract, role: "THE CONTRACT — simulate(model, request) → results + verification, across model forms and engines, each run self-verified."}
+  - {study: 01-curated-models, role: "CURATED MODELS — every inflect-models-db model through simulate(slug), self-verified incl. reproduces-the-paper card."}
 
 how_to_read: |
   The contract is one call: simulate(model, request) -> SimulationResult. `model` is an

@@ -77,7 +77,7 @@ def resolve(slug: str, scenario: str | None = None) -> dict:
     """The run spec for one curated model + scenario.
 
     Returns ``{slug, scenario, antimony, initials, observables, duration,
-    interval, start}`` (see ``inflect_models_db.bigraph.scenario_request``).
+    interval, start, bounds}`` (see ``inflect_models_db.bigraph.scenario_request``).
     Raises ``LookupError`` if the database isn't installed or the slug is unknown.
     """
     bg = _bigraph()
@@ -92,7 +92,42 @@ def resolve(slug: str, scenario: str | None = None) -> dict:
         card = reg.get_model(slug)
     except Exception as e:  # noqa: BLE001
         raise LookupError(f"no curated model {slug!r}: {e}") from e
-    return bg.scenario_request(card, scenario)
+    spec = dict(bg.scenario_request(card, scenario))
+    spec["bounds"] = _card_bounds(card)
+    return spec
+
+
+def _card_bounds(card: Any) -> dict:
+    """Admissibility bounds for a card: an explicit ``model.bounds`` /
+    ``validation.bounds`` block ``{species: [lo, hi]}`` if present, otherwise
+    non-negativity ``(0.0, None)`` for every card species (all are concentrations)."""
+    raw = getattr(card, "raw", None) or {}
+    for block in ((raw.get("model") or {}), (raw.get("validation") or {})):
+        b = block.get("bounds") if isinstance(block, dict) else None
+        if isinstance(b, dict) and b:
+            return {k: (v[0], v[1]) for k, v in b.items()}
+    return {sp: (0.0, None) for sp in (getattr(card, "species", None) or [])}
+
+
+def _card_validation(slug: str, scenario: str) -> dict | None:
+    """``{expect, rel_change_below, watch}`` read off the card for one scenario, or
+    ``None`` if the card declares no expected targets (nothing to grade)."""
+    # No try/except: a card that genuinely has no `expect` targets returns None (not
+    # applicable); a card that fails to read/parse must raise, never yield an
+    # uncertified-but-passed run.
+    card = _registry().get_model(slug)
+    sc = card.scenario(scenario)
+    raw_expect = getattr(sc, "expect", None) or {}
+    if not raw_expect:
+        return None
+    expect = {sp: {"target": float(e["target"]), "tol": float(e["tol"])}
+              for sp, e in raw_expect.items()}
+    return {
+        "expect": expect,
+        "rel_change_below": float((getattr(card, "steady_state", None) or {})
+                                  .get("rel_change_below", 1e-3)),
+        "watch": list(getattr(card, "species", None) or []),
+    }
 
 
 def apply_to_request_kwargs(slug: str, scenario: str | None, kwargs: dict) -> tuple[str, dict]:
@@ -113,4 +148,11 @@ def apply_to_request_kwargs(slug: str, scenario: str | None, kwargs: dict) -> tu
     # Scenario initial conditions as parameter overrides; caller's own params win.
     params = {**spec["initials"], **(out.get("parameters") or {})}
     out["parameters"] = params
+    # Per-key merge: the card supplies defaults, caller overrides only named species.
+    out["bounds"] = {**spec["bounds"], **(kwargs.get("bounds") or {})}
+    # Card-grading payload: the chosen scenario's expected steady state + convergence
+    # threshold, read off the card (verify() grades the contract's own run with it).
+    cv = _card_validation(slug, spec.get("scenario") or scenario)
+    if cv:
+        out.setdefault("card_validation", cv)
     return spec["antimony"], out

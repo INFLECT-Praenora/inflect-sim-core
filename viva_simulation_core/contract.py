@@ -40,6 +40,9 @@ class SimulationRequest:
     bounds: dict | None = None          # {observable: [lo, hi]} for admissibility
     cross_engine: str | None = None     # e.g. "copasi" — re-run and check agreement
     tolerance: float = 1.0e-3           # max relative diff for cross-engine agreement
+    # Curated-card grading: {"expect": {sp: {"target","tol"}}, "rel_change_below": float,
+    # "watch": [species]}. When set, verify() grades THIS run against the card targets.
+    card_validation: dict | None = None
 
 
 @dataclass
@@ -49,6 +52,7 @@ class VerificationReport:
     finite: bool
     admissible: dict | None = None      # {observable: bool}
     cross_engine: dict | None = None     # {engine, max_rel_diff, within_tolerance}
+    reproduces_card: dict | None = None  # {passed, converged, max_rel_change, checks:[...]}
     notes: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
@@ -173,10 +177,68 @@ def _run_composite(cid: str, req: SimulationRequest):
 
 _RUNNERS = {"tellurium": _run_sbml_tellurium, "copasi": _run_sbml_copasi}
 
+# Exact-ODE engines reached through the engine-core FullReportUTCStep contract
+# (viva_simulation_core.analysis.run_engines). tellurium/copasi keep their direct runners.
+_DELEGATED_TRAJECTORY_ENGINES = frozenset({"pysces", "amici"})
+
+
+def _run_sbml_via_fullreport(sbml: str, engine: str, req: SimulationRequest):
+    """Run SBML under a delegated engine; normalize to the `_run_sbml_tellurium` shape
+    (same time grid: n+1 points including t=0; req.parameters applied; unknown observable raises)."""
+    import os
+    import tempfile
+    from .analysis.run_engines import run_fullreport
+    if req.parameters:
+        # bake overrides into the SBML initial values, as tellurium's rr.setValue does
+        import roadrunner
+        rr = roadrunner.RoadRunner(sbml)
+        for k, v in req.parameters.items():
+            rr.setValue(k, float(v))
+        sbml = rr.getCurrentSBML()
+    n = max(2, int(round(req.duration / req.interval)) + 1)   # includes t=0
+    # The pysces/amici wrappers take a model *file path*, not SBML text.
+    with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False, encoding="utf-8") as f:
+        f.write(sbml)
+        path = f.name
+    try:
+        rep = run_fullreport(engine, path, float(req.duration), n)
+    finally:
+        os.unlink(path)
+    cols = list(rep["columns"])
+    values = rep["values"]
+    results = {"time": list(rep["time"])}
+    for k in (req.observables or []):
+        if k not in cols:
+            raise ValueError(f"observable {k!r} not in {engine} output columns {cols}")
+        i = cols.index(k)
+        results[k] = [row[i] for row in values]
+    return results, rep["wall_ms"] / 1e3
+
+
+def _gate_engine(kind: str, engine: str) -> None:
+    from . import engines
+    cap = engines.engine_capability(kind, engine)   # ValueError (lists known) if unknown
+    if cap == "not_applicable":
+        why = ("it is bound to one specific model (biogears = the fixed C++ model; surrogate = "
+               "learned per model, no checkpoint registry)"
+               if engine in engines._MODEL_BOUND else
+               "it is not an SBML trajectory engine")
+        raise engines.EngineNotApplicable(
+            f"engine {engine!r} cannot run this {kind} model: {why}. "
+            f"Applicable engines: {engines.applicable_engines(kind) or sorted(engines._SBML_TRAJECTORY)}.")
+    if cap == "not_installed":
+        extra = engines._SBML_TRAJECTORY.get(engine, (None, engine))[1]
+        raise engines.EngineNotInstalled(
+            f"the {engine!r} engine is not installed. Install it with:\n"
+            f"    pip install 'simulation-core[{extra}]'")
+
 
 def _run(kind: str, payload, engine: str, req: SimulationRequest):
     if kind == "composite":
         return _run_composite(payload, req)
+    _gate_engine(kind, engine)
+    if engine in _DELEGATED_TRAJECTORY_ENGINES:
+        return _run_sbml_via_fullreport(payload, engine, req)
     runner = _RUNNERS.get(engine)
     if runner is None:
         raise ValueError(f"unknown SBML engine {engine!r}; have {sorted(_RUNNERS)}")
@@ -230,6 +292,58 @@ def _admissible(results: dict, req: SimulationRequest) -> dict:
     return out
 
 
+def _reproduces_card(results: dict, cv: dict) -> dict:
+    """Grade the contract's OWN trajectory against the card's steady-state targets
+    (same convergence formula + absolute-tol checks as inflect_models_db.validate,
+    but on ``results`` rather than a fresh re-run)."""
+    try:
+        from inflect_models_db.validate import Check
+    except Exception:  # noqa: BLE001 — inline equivalent
+        from dataclasses import dataclass
+
+        @dataclass(frozen=True)
+        class Check:  # type: ignore[no-redef]
+            species: str
+            observed: float
+            target: float
+            tol: float
+
+            @property
+            def ok(self) -> bool:
+                return abs(self.observed - self.target) <= self.tol
+
+    expect = cv.get("expect") or {}
+    thr = float(cv.get("rel_change_below", 1e-3))
+    n = len(results.get("time") or [])
+    window = max(2, n // 10)
+    worst = 0.0
+    missing = False
+    for sp in dict.fromkeys([*expect, *(cv.get("watch") or [])]):
+        series = results.get(sp)
+        if not series:
+            if sp in expect:
+                missing = True
+            continue
+        tail = series[-window:]
+        scale = max(abs(v) for v in series) or 1.0
+        worst = max(worst, (max(tail) - min(tail)) / scale)
+    converged = bool(n) and not missing and worst <= thr
+    checks, all_ok = [], True
+    for sp, spec in expect.items():
+        series = results.get(sp)
+        if not series:
+            checks.append({"species": sp, "observed": None, "target": spec["target"],
+                           "tol": spec["tol"], "passed": False})
+            all_ok = False
+            continue
+        c = Check(sp, float(series[-1]), spec["target"], spec["tol"])
+        all_ok = all_ok and bool(c.ok)
+        checks.append({"species": sp, "observed": c.observed, "target": c.target,
+                       "tol": c.tol, "passed": bool(c.ok)})
+    return {"passed": bool(converged and all_ok), "converged": bool(converged),
+            "max_rel_change": worst, "checks": checks}
+
+
 def verify(results: dict, req: SimulationRequest, cross: dict | None = None) -> VerificationReport:
     checks = set(req.verify)
     ran = bool(results) and any(k != "time" and v for k, v in results.items())
@@ -252,8 +366,13 @@ def verify(results: dict, req: SimulationRequest, cross: dict | None = None) -> 
         passed = passed and all(admissible.values())
     if cross_engine is not None:
         passed = passed and cross_engine["within_tolerance"]
+    reproduces_card = None
+    if req.card_validation is not None:
+        reproduces_card = _reproduces_card(results, req.card_validation)
+        passed = passed and reproduces_card["passed"]
     return VerificationReport(passed=passed, ran=ran, finite=finite,
-                              admissible=admissible, cross_engine=cross_engine, notes=notes)
+                              admissible=admissible, cross_engine=cross_engine,
+                              reproduces_card=reproduces_card, notes=notes)
 
 
 # --------------------------------------------------------------------- the front door

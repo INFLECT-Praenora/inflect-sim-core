@@ -1,0 +1,78 @@
+schema_version: 4
+name: 01-curated-models
+investigation: simulation-core-contract
+status: ran
+title: "Curated models through the full contract — run, verify, cross-check, reproduce the paper"
+confidence: Preliminary
+verdict: partial
+
+parent_studies: [00-contract]
+
+question: |
+  Does every curated model in inflect-models-db run through the ONE simulate() contract
+  and self-verify — ran, finite, admissible, cross-engine agreement, and reproduces the
+  published result?
+
+purpose: |
+  Show the whole contract on real curated models: simulate("<slug>", cross_engine="copasi")
+  resolves the model from the database, runs it, and returns the results with a
+  VerificationReport that includes a reproduces-the-paper card.
+
+claim: |
+  Every curated model runs through simulate(slug, cross_engine="copasi") and returns
+  ran / finite / admissible and a reproduces-the-card verdict (run_curated.py ->
+  out/curated_runs.json, chart 01). For reynolds-2006-acute-inflammation, Tellurium
+  reaches the model's published healthy steady state (P -> 0, C_A ~ 0.125) and the
+  reproduces_card check passes (converged, every target within tolerance). The
+  cross-engine check against COPASI does NOT pass: COPASI diverges numerically on this
+  model (values ~1e20, with and without the scenario parameters applied), so the engines
+  do not agree. That is a genuine open finding the contract surfaced - the verification
+  did its job - not a defect in the study. The overall verification therefore fails and
+  the verdict is partial. Cause of the COPASI divergence is not yet diagnosed.
+
+expected_behavior:
+  - name: every-curated-model-runs-and-self-verifies
+    statement: "Each curated slug runs through simulate() and returns ran, finite, admissible and a reproduces_card report."
+    status: supported
+  - name: cross-engine-agreement-on-curated-models
+    statement: "Tellurium and COPASI agree within tolerance on every curated model."
+    status: partial
+
+findings:
+  - id: curated-models-self-verify
+    summary: "Curated models run and reproduce their paper cards through the single contract."
+    detail: |
+      run_curated_models() loops models_db.list_models() through
+      simulate(slug, cross_engine="copasi"). Reynolds 2006: ran, finite, admissible on
+      P, N*, D, C_A; reproduces_card passed (converged, max relative change ~5e-4).
+    status: supported
+  - id: copasi-diverges-on-reynolds
+    summary: "The cross-engine check correctly flags that COPASI diverges numerically on Reynolds 2006 (~1e20) while Tellurium reaches the published steady state."
+    detail: |
+      With cross_engine="copasi" the contract compares COPASI against Tellurium and
+      reports within_tolerance=false (see out/curated_runs.json). The divergence occurs
+      with and without the scenario parameters applied, so it is a COPASI numerical
+      behaviour on this model, not a parameter-application bug. Tellurium's result
+      reproduces the card. Open: diagnose the COPASI divergence (solver settings / stiffness).
+    status: partial
+
+visualizations:
+  - name: "Curated models through the contract - observables over time (left) and verification per model (right)"
+    address: image:charts/01_curated.svg
+    display: primary
+
+baseline:
+  - name: reference-model
+    composite: viva_simulation_core.composites.lotka_volterra.lotka_volterra
+    runner: run_curated.py
+    note: >-
+      The curated inflect-models-db composites (modelsdb_<slug>) require the OPTIONAL
+      models-db extra, which the static read-only snapshot does not install, so the
+      bundled Lotka-Volterra reference model is shown here as the renderable composite.
+      The study's subject — the curated database models (reynolds-2006-acute-inflammation)
+      — is driven through simulate(slug, cross_engine='copasi') by run_curated.py and
+      recorded in the findings + chart 01; that path needs the models-db extra installed.
+
+variants: []
+interventions: []
+runs: []

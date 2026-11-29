@@ -46,8 +46,57 @@ _ENGINES: dict[str, tuple[str, str, str]] = {
 }
 
 
-class EngineNotInstalled(ImportError):
+class EngineUnavailable(Exception):
+    """Base: a requested engine cannot run (not installed, or not applicable)."""
+
+
+class EngineNotInstalled(EngineUnavailable, ImportError):
     """A simulation engine was requested but its optional extra isn't installed."""
+
+
+class EngineNotApplicable(EngineUnavailable):
+    """The engine is installed/known but cannot run this kind of model."""
+
+
+# Engines that integrate an arbitrary SBML/Antimony model to a trajectory:
+# engine -> (wrapper module, extra).
+_SBML_TRAJECTORY: dict[str, tuple[str, str]] = {
+    "tellurium": ("roadrunner", "tellurium"),   # probe what the direct runner imports
+    "copasi": ("COPASI", "copasi"),
+    "pysces": ("viva_pysces", "pysces"),
+    "amici": ("viva_amici", "amici"),
+}
+# Bound to one specific model; not applicable to an arbitrary SBML model.
+# biogears = the fixed C++ model the sepsis SBML was extracted from; surrogate =
+# learned per model (no per-slug surrogate registry yet).
+_MODEL_BOUND = frozenset({"biogears", "surrogate"})
+
+
+def all_known_engines() -> list[str]:
+    """Registry engines plus the SBML-trajectory engines (pysces/amici) not in the registry."""
+    return list(dict.fromkeys([*_ENGINES, *_SBML_TRAJECTORY]))
+
+
+def engine_capability(model_kind: str, engine: str, model=None) -> str:
+    """'available' | 'not_installed' | 'not_applicable' for ``engine`` on a model of ``model_kind``.
+
+    ``model`` is reserved for a future per-model lookup (e.g. surrogate checkpoints).
+    Unknown engines raise ValueError.
+    """
+    if engine not in all_known_engines():
+        raise ValueError(f"unknown engine {engine!r}; known engines: {all_known_engines()}")
+    if model_kind == "composite":
+        return "available" if is_available(engine) else "not_installed"
+    if engine in _MODEL_BOUND or engine not in _SBML_TRAJECTORY:
+        return "not_applicable"
+    module = _SBML_TRAJECTORY[engine][0]
+    return "available" if importlib.util.find_spec(module) is not None else "not_installed"
+
+
+def applicable_engines(model_kind: str, model=None) -> list[str]:
+    """Engines that can run a model of ``model_kind`` here (installed and applicable)."""
+    return [e for e in all_known_engines()
+            if engine_capability(model_kind, e, model) == "available"]
 
 
 def known_engines() -> list[str]:

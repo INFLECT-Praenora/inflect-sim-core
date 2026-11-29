@@ -1,0 +1,3 @@
+{
+ "caption": "Curated models through the one simulate() contract. Left: Tellurium trajectory of Reynolds 2006 reaching its published steady state. Right: verification per model - ran, finite, admissible and reproduces-card pass; the cross-engine check against COPASI fails because COPASI diverges numerically on this model (a genuine open finding the contract surfaced)."
+}
