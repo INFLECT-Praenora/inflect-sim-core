@@ -27,6 +27,7 @@ def run_curated_models() -> list[dict]:
             "slug": slug,
             "results_summary": {k: (s[-1] if s else None)
                                 for k, s in out.results.items() if k != "time"},
+            "trajectory": {k: list(v_) for k, v_ in out.results.items()},
             "verification": {"passed": v.passed, "ran": v.ran, "finite": v.finite,
                              "admissible": v.admissible, "cross_engine": v.cross_engine,
                              "reproduces_card": v.reproduces_card},
