@@ -1,4 +1,12 @@
 import pytest
+import importlib.util
+
+
+def _require(mod):
+    # find_spec does not import: avoids co-loading engines (static libSBML clash) in-process
+    if importlib.util.find_spec(mod) is None:
+        pytest.skip(f"{mod} not installed")
+
 
 from viva_simulation_core import engines
 from viva_simulation_core.contract import simulate
@@ -48,10 +56,10 @@ def test_available_and_applicable_list():
 
 
 def test_tellurium_available_when_roadrunner_importable():
-    pytest.importorskip("roadrunner")
+    _require("roadrunner")
     assert engine_capability("sbml", "tellurium") == "available"
 
 
 def test_copasi_available_when_COPASI_importable():
-    pytest.importorskip("COPASI")
+    _require("COPASI")
     assert engine_capability("sbml", "copasi") == "available"

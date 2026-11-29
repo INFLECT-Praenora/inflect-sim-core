@@ -1,6 +1,14 @@
 """simulate() runs an SBML/Antimony model under the exact-ODE trajectory engines."""
 import numpy as np
 import pytest
+import importlib.util
+
+
+def _require(mod):
+    # find_spec does not import: avoids co-loading engines (static libSBML clash) in-process
+    if importlib.util.find_spec(mod) is None:
+        pytest.skip(f"{mod} not installed")
+
 
 from viva_simulation_core.contract import simulate
 
@@ -29,13 +37,13 @@ def _check_match(tel, oth):
 
 @pytest.mark.parametrize("engine,mod", [("pysces", "viva_pysces"), ("amici", "viva_amici")])
 def test_simulate_sbml_delegated_matches_tellurium(engine, mod):
-    pytest.importorskip(mod)
+    _require(mod)
     _check_match(*_both(engine))
 
 
 @pytest.mark.parametrize("engine,mod", [("pysces", "viva_pysces"), ("amici", "viva_amici")])
 def test_delegated_honors_parameter_override(engine, mod):
-    pytest.importorskip(mod)
+    _require(mod)
     base_tel, base_oth = _both(engine)
     tel, oth = _both(engine, parameters={"S1": 5.0, "k": 0.2})
     assert tel.results["S1"][0] == pytest.approx(5.0)
@@ -45,6 +53,6 @@ def test_delegated_honors_parameter_override(engine, mod):
 
 
 def test_delegated_unknown_observable_raises():
-    pytest.importorskip("viva_pysces")
+    _require("viva_pysces")
     with pytest.raises(Exception):
         simulate(ANT, model_format="antimony", engine="pysces", duration=10, interval=1.0, observables=["nope"])
