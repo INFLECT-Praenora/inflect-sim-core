@@ -173,10 +173,39 @@ def _run_composite(cid: str, req: SimulationRequest):
 
 _RUNNERS = {"tellurium": _run_sbml_tellurium, "copasi": _run_sbml_copasi}
 
+# Exact-ODE engines reached through the engine-core FullReportUTCStep contract
+# (viva_simulation_core.analysis.run_engines). tellurium/copasi keep their direct runners.
+_DELEGATED_TRAJECTORY_ENGINES = frozenset({"pysces", "amici"})
+
+
+def _run_sbml_via_fullreport(sbml: str, engine: str, req: SimulationRequest):
+    """Run SBML under a delegated engine; normalize to the `_run_sbml_tellurium` shape."""
+    import os
+    import tempfile
+    from .analysis.run_engines import run_fullreport
+    n_points = max(2, int(round(req.duration / req.interval)))
+    # The pysces/amici wrappers take a model *file path*, not SBML text.
+    with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False, encoding="utf-8") as f:
+        f.write(sbml)
+        path = f.name
+    try:
+        rep = run_fullreport(engine, path, float(req.duration), n_points)
+    finally:
+        os.unlink(path)
+    cols = list(rep["columns"])
+    values = rep["values"]
+    results = {"time": list(rep["time"])}
+    for k in (req.observables or []):
+        i = cols.index(k) if k in cols else None
+        results[k] = [row[i] for row in values] if i is not None else None
+    return results, rep["wall_ms"] / 1e3
+
 
 def _run(kind: str, payload, engine: str, req: SimulationRequest):
     if kind == "composite":
         return _run_composite(payload, req)
+    if engine in _DELEGATED_TRAJECTORY_ENGINES:
+        return _run_sbml_via_fullreport(payload, engine, req)
     runner = _RUNNERS.get(engine)
     if runner is None:
         raise ValueError(f"unknown SBML engine {engine!r}; have {sorted(_RUNNERS)}")
