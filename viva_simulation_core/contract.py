@@ -179,25 +179,35 @@ _DELEGATED_TRAJECTORY_ENGINES = frozenset({"pysces", "amici"})
 
 
 def _run_sbml_via_fullreport(sbml: str, engine: str, req: SimulationRequest):
-    """Run SBML under a delegated engine; normalize to the `_run_sbml_tellurium` shape."""
+    """Run SBML under a delegated engine; normalize to the `_run_sbml_tellurium` shape
+    (same time grid: n+1 points including t=0; req.parameters applied; unknown observable raises)."""
     import os
     import tempfile
     from .analysis.run_engines import run_fullreport
-    n_points = max(2, int(round(req.duration / req.interval)))
+    if req.parameters:
+        # bake overrides into the SBML initial values, as tellurium's rr.setValue does
+        import roadrunner
+        rr = roadrunner.RoadRunner(sbml)
+        for k, v in req.parameters.items():
+            rr.setValue(k, float(v))
+        sbml = rr.getCurrentSBML()
+    n = max(2, int(round(req.duration / req.interval)) + 1)   # includes t=0
     # The pysces/amici wrappers take a model *file path*, not SBML text.
     with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False, encoding="utf-8") as f:
         f.write(sbml)
         path = f.name
     try:
-        rep = run_fullreport(engine, path, float(req.duration), n_points)
+        rep = run_fullreport(engine, path, float(req.duration), n)
     finally:
         os.unlink(path)
     cols = list(rep["columns"])
     values = rep["values"]
     results = {"time": list(rep["time"])}
     for k in (req.observables or []):
-        i = cols.index(k) if k in cols else None
-        results[k] = [row[i] for row in values] if i is not None else None
+        if k not in cols:
+            raise ValueError(f"observable {k!r} not in {engine} output columns {cols}")
+        i = cols.index(k)
+        results[k] = [row[i] for row in values]
     return results, rep["wall_ms"] / 1e3
 
 
