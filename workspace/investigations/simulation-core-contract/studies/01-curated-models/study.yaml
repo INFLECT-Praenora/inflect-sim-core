@@ -62,9 +62,16 @@ visualizations:
     display: primary
 
 baseline:
-  - name: curated-models
+  - name: reference-model
+    composite: viva_simulation_core.composites.lotka_volterra.lotka_volterra
     runner: run_curated.py
-    note: "One row per slug in inflect-models-db; each run through simulate(slug, cross_engine='copasi')."
+    note: >-
+      The curated inflect-models-db composites (modelsdb_<slug>) require the OPTIONAL
+      models-db extra, which the static read-only snapshot does not install, so the
+      bundled Lotka-Volterra reference model is shown here as the renderable composite.
+      The study's subject — the curated database models (reynolds-2006-acute-inflammation)
+      — is driven through simulate(slug, cross_engine='copasi') by run_curated.py and
+      recorded in the findings + chart 01; that path needs the models-db extra installed.
 
 variants: []
 interventions: []
