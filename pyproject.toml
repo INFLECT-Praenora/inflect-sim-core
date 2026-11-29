@@ -117,6 +117,16 @@ viva-workspace = { git = "https://github.com/vivarium-collective/viva-workspace.
 viva-superpowers = { git = "https://github.com/vivarium-collective/viva-superpowers.git", rev = "fe4064a65d1da63452af73de49e57cc975f47bb4" }
 viva-basic-processes = { git = "https://github.com/vivarium-collective/viva-basic-processes.git", rev = "f9ea4bd35f1ab94e4a8e9e715eaf78da0d04fcc4" }
 
+[tool.uv]
+# inflect-models-db pins viva-tellurium@2d07d06 while the tellurium extra pins
+# 7490aa2; uv rejects two git URLs for one package. Force the whole graph onto
+# sim-core's rev (keep in sync with the `tellurium` extra); viva-amici/viva-pysces
+# pull vivarium-workbench@main, so pin it to the base dependency's sha likewise.
+override-dependencies = [
+  "vivarium-workbench @ git+https://github.com/vivarium-collective/vivarium-workbench.git@cd6258699f61674021b24a15e7d93cea4c5c5d0a",
+  "viva-tellurium @ git+https://github.com/vivarium-collective/viva-tellurium@7490aa2d6973f130553882bc06c338264a4c89bd",
+]
+
 [tool.pytest.ini_options]
 markers = ["slow: real-engine / roadrunner-heavy integration tests (run with `pytest -m slow`)"]
 addopts = "-m 'not slow'"

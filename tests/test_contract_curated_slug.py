@@ -48,3 +48,16 @@ def test_import_without_models_db_ok():
         print("RESULT" + json.dumps({"has_P": "P" in out.results, "ran": out.verification.ran}))
     """)
     assert r["has_P"] and r["ran"]
+
+
+def test_slug_with_models_db_absent_reports_not_found(monkeypatch):
+    # Simulate the database being absent: no registry -> no slugs -> the name
+    # falls through to ordinary model resolution and fails gracefully (no crash
+    # other than a clean not-found style error), and plain paths still work.
+    monkeypatch.setattr(models_db, "_registry", lambda: None)
+    assert models_db.list_models() == []
+    assert not models_db.is_slug("some-slug")
+    from viva_simulation_core import simulate
+    with pytest.raises((ValueError, FileNotFoundError, KeyError, RuntimeError)) as ei:
+        simulate("some-slug")
+    assert "some-slug" in str(ei.value) or "not found" in str(ei.value).lower()
