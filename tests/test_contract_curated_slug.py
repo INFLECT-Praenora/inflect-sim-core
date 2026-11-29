@@ -61,3 +61,15 @@ def test_slug_with_models_db_absent_reports_not_found(monkeypatch):
     with pytest.raises((ValueError, FileNotFoundError, KeyError, RuntimeError)) as ei:
         simulate("some-slug")
     assert "some-slug" in str(ei.value) or "not found" in str(ei.value).lower()
+
+
+@pytest.mark.skipif(not models_db.available(), reason="inflect-models-db not installed")
+def test_curated_bounds_are_species_nonnegativity_by_default():
+    r = _run("""
+        import json
+        from viva_simulation_core import simulate
+        out = simulate("reynolds-2006-acute-inflammation", scenario="aseptic-death")
+        print("RESULT" + json.dumps(out.verification.admissible))
+    """)
+    assert set(r) >= {"P", "Nstar", "D", "C_A"}
+    assert all(r.values())
