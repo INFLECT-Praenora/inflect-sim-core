@@ -49,3 +49,6 @@ examples/nextflow/sepsis_summary.tsv
 # SQLite WAL/shared-memory sidecars (ephemeral)
 *.db-shm
 *.db-wal
+
+# generated pysces run artifacts
+pysces_models/
