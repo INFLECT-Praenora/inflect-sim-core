@@ -29,9 +29,9 @@ def main():
     ax.set_title(f"{r0['slug']} (Tellurium)", fontsize=10, fontweight="bold")
     ax.legend(frameon=False, fontsize=8); ax.grid(alpha=0.25)
     tb.axis("off"); tb.set_title("Verification per model", loc="left", fontsize=10, fontweight="bold")
-    cols = ["ran", "finite", "admissible", "cross-engine", "reproduces card"]
+    cols = ["ran", "finite", "admissible", "x-engine", "repro. card"]
     for j, c in enumerate(cols):
-        tb.text(0.36 + j * 0.13, 0.9, c, fontsize=8, ha="center", fontweight="bold")
+        tb.text(0.50 + j * 0.12, 0.9, c, fontsize=8, ha="center", fontweight="bold")
     for i, r in enumerate(runs):
         v = r["verification"]; y = 0.75 - i * 0.12
         tb.text(0.0, y, r["slug"], fontsize=8)
@@ -40,7 +40,7 @@ def main():
                 bool(v["reproduces_card"] and v["reproduces_card"]["passed"])]
         for j, b in enumerate(vals):
             t, c = _mark(b)
-            tb.text(0.36 + j * 0.13, y, t, color=c, fontsize=9, ha="center", fontweight="bold")
+            tb.text(0.50 + j * 0.12, y, t, color=c, fontsize=9, ha="center", fontweight="bold")
     fig.tight_layout()
     fig.savefig(HERE / "charts" / "01_curated.svg"); fig.savefig(HERE / "charts" / "01_curated.png", dpi=130)
     (HERE / "charts" / "01_curated.meta.json").write_text(json.dumps({"caption":
