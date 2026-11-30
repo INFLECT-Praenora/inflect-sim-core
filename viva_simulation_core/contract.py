@@ -245,7 +245,8 @@ def _run(kind: str, payload, engine: str, req: SimulationRequest):
     return runner(payload, req)
 
 
-def _run_isolated(kind: str, payload, engine: str, req: SimulationRequest):
+def _run_isolated(kind: str, payload, engine: str, req: SimulationRequest,
+                  timeout_s: float = 1800.0):
     """Run one engine in its own process (tellurium and COPASI can't share one —
     each statically links libSBML). Used for the cross-engine verification."""
     import json as _json
@@ -257,20 +258,21 @@ def _run_isolated(kind: str, payload, engine: str, req: SimulationRequest):
                         "verify": list(req.verify)}}
     try:
         proc = subprocess.run([sys.executable, "-m", "viva_simulation_core._engine_subproc"],
-                              input=_json.dumps(spec), capture_output=True, text=True, timeout=1800)
+                              input=_json.dumps(spec), capture_output=True, text=True, timeout=timeout_s)
     except subprocess.TimeoutExpired:
-        raise RuntimeError(f"isolated {engine} run timed out after 1800 s") from None
-    if proc.returncode != 0:
-        # _engine_subproc reports {"error": "<Type>: <message>"} as its last stdout line;
-        # a hard crash (e.g. a segfault) leaves only stderr, if anything.
-        try:
-            why = _json.loads(proc.stdout.strip().splitlines()[-1])["error"]
-        except (IndexError, ValueError, KeyError, TypeError):
-            lines = [ln.strip() for ln in proc.stderr.splitlines() if ln.strip()]
-            why = lines[-1] if lines else f"exit code {proc.returncode}"
-        raise RuntimeError(f"isolated {engine} run failed: {why}")
-    data = _json.loads(proc.stdout)
-    return data["results"], data["wall"]
+        raise RuntimeError(f"isolated {engine} run timed out after {timeout_s:g} s") from None
+    # stdout is exactly one JSON document: {results, wall} or {error} (see _engine_subproc).
+    try:
+        data = _json.loads(proc.stdout)
+    except ValueError:  # no reply: the child died before writing one (e.g. a segfault)
+        data = {}
+    if proc.returncode == 0 and "results" in data:
+        return data["results"], data["wall"]
+    why = data.get("error")
+    if why is None:
+        lines = [ln.strip() for ln in proc.stderr.splitlines() if ln.strip()]
+        why = lines[-1] if lines else f"exit code {proc.returncode}"
+    raise RuntimeError(f"isolated {engine} run failed: {why}")
 
 
 # ---------------------------------------------------------------------- verification
@@ -365,18 +367,28 @@ def verify(results: dict, req: SimulationRequest, cross: dict | None = None,
     cross_engine = None
     notes = []
     if cross is not None:
-        worst, compared = 0.0, 0
+        worst, compared = 0.0, []
+        eng = req.cross_engine
         for k, v in results.items():
-            other = cross.get(k)
-            if k == "time" or v is None or other is None or not len(v) or not len(other):
+            if k == "time":
                 continue
+            other = cross.get(k)
+            why = ("empty in primary output" if v is None or not len(v) else
+                   f"missing in {eng} output" if other is None else
+                   f"empty in {eng} output" if not len(other) else None)
+            if why:   # never hide an observable that was not compared
+                notes.append(f"cross-engine check ({eng}) did not compare: {k} ({why})")
+                continue
+            if len(v) != len(other):
+                notes.append(f"cross-engine check ({eng}) compared only the first "
+                             f"{min(len(v), len(other))} points of: {k} (primary {len(v)}, {eng} {len(other)})")
             a = np.asarray(v, float); b = np.asarray(other, float)[: len(a)]
             sc = max(np.abs(a).max(), 1e-12)
             worst = max(worst, float(np.max(np.abs(a[: len(b)] - b)) / sc))
-            compared += 1
+            compared.append(k)
         if compared:
-            cross_engine = {"engine": req.cross_engine, "max_rel_diff": worst,
-                            "within_tolerance": worst <= req.tolerance}
+            cross_engine = {"engine": eng, "max_rel_diff": worst,
+                            "within_tolerance": worst <= req.tolerance, "compared": compared}
         elif cross_error is None:   # nothing compared = nothing verified
             cross_error = f"no observable in common with {req.cross_engine}"
     passed = ran and finite

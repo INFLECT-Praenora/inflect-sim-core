@@ -16,10 +16,11 @@ from pathlib import Path
 import pytest
 
 from viva_simulation_core import engines
-from viva_simulation_core.contract import verify, SimulationRequest
+from viva_simulation_core.contract import verify, SimulationRequest, _run_isolated
 
 ROOT = Path(__file__).resolve().parents[1]
 SBML = ROOT / "workspace/investigations/biogears-sbml-sepsis/sources/biogears_sepsis.xml"
+FIXTURES = ROOT / "tests/fixtures"   # isolated_composites.py: composites that misbehave like native engines
 
 
 def _simulate_subprocess(snippet: str) -> dict:
@@ -107,11 +108,30 @@ def test_contract_cross_engine_equal_to_engine_is_not_a_check():
 
 def test_verify_cross_skips_empty_series():
     # Regression: an empty series on either side raised "zero-size array" in np.max.
+    # Skipped observables are named in notes, never hidden; passed still means
+    # "at least one observable compared and within tolerance".
     results = {"time": [0, 1], "MAP": [95.0, 96.0], "TI": [], "SVR": [1.0, 1.1]}
     cross = {"time": [0, 1], "MAP": [95.0, 96.0], "TI": [], "SVR": []}
     rep = verify(results, SimulationRequest(observables=["MAP", "TI", "SVR"], cross_engine="copasi"), cross)
-    assert rep.cross_engine == {"engine": "copasi", "max_rel_diff": 0.0, "within_tolerance": True}
-    assert rep.passed is True and rep.notes == []
+    assert rep.cross_engine == {"engine": "copasi", "max_rel_diff": 0.0, "within_tolerance": True,
+                                "compared": ["MAP"]}
+    assert rep.passed is True
+    assert rep.notes == ["cross-engine check (copasi) did not compare: TI (empty in primary output)",
+                         "cross-engine check (copasi) did not compare: SVR (empty in copasi output)"]
+
+
+def test_verify_cross_names_missing_and_truncated_observables():
+    results = {"time": [0, 1, 2], "MAP": [95.0, 96.0, 97.0], "SVR": [1.0, 1.1, 1.2], "TI": [1.0, 1.0, 1.0]}
+    cross = {"time": [0, 1], "MAP": [95.0, 96.0], "SVR": None}
+    rep = verify(results, SimulationRequest(observables=["MAP", "SVR", "TI"], cross_engine="copasi"), cross)
+    assert rep.cross_engine["compared"] == ["MAP"] and rep.cross_engine["max_rel_diff"] == 0.0
+    assert rep.passed is True
+    assert rep.notes == [
+        "cross-engine check (copasi) compared only the first 2 points of: MAP (primary 3, copasi 2)",
+        "cross-engine check (copasi) did not compare: SVR (missing in copasi output)",
+        "cross-engine check (copasi) did not compare: TI (missing in copasi output)",
+    ]
+    json.dumps(rep.as_dict())
 
 
 def test_verify_cross_with_no_common_observable_fails():
@@ -119,7 +139,8 @@ def test_verify_cross_with_no_common_observable_fails():
     results = {"time": [0, 1], "MAP": [95.0, 96.0]}
     rep = verify(results, SimulationRequest(observables=["MAP"], cross_engine="copasi"), {"time": [0, 1]})
     assert rep.cross_engine is None and rep.passed is False
-    assert rep.notes == ["cross-engine check (copasi) could not run: no observable in common with copasi"]
+    assert rep.notes == ["cross-engine check (copasi) did not compare: MAP (missing in copasi output)",
+                         "cross-engine check (copasi) could not run: no observable in common with copasi"]
 
 
 def test_verify_cross_error_fails_and_is_noted():
@@ -150,3 +171,45 @@ def test_verify_flags_nonfinite():
     rep = verify(bad, SimulationRequest(observables=["MAP"], verify=("ran", "finite")))
     assert rep.finite is False
     assert rep.passed is False
+
+
+# --- the isolated-engine subprocess itself (real _engine_subproc, misbehaving composites) ---
+
+@pytest.fixture
+def isolated_composites(monkeypatch):
+    """Make tests/fixtures importable in the _engine_subproc child (it inherits the env)."""
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(
+        p for p in (str(FIXTURES), os.environ.get("PYTHONPATH")) if p))
+
+
+_ISO_REQ = SimulationRequest(duration=100, interval=20, observables=["MAP"])
+
+
+def test_isolated_run_survives_engine_stdout_chatter(isolated_composites):
+    # Regression: anything an engine wrote to fd 1 (os.write, or C printf flushed at
+    # exit) landed in the JSON reply and broke json.loads on the success path.
+    results, wall = _run_isolated("composite", "isolated_composites.chatty", "tellurium", _ISO_REQ)
+    assert len(results["time"]) >= 2 and len(results["MAP"]) == len(results["time"])
+    assert wall >= 0
+
+
+def test_isolated_failure_reports_clean_error_despite_chatter(isolated_composites):
+    # Regression: the error reply was parsed from the last stdout line, which native
+    # chatter flushed at exit replaced. The whole message (newline collapsed) must come
+    # from the reply, not from the stderr traceback's last line ("while integrating").
+    with pytest.raises(RuntimeError) as ei:
+        _run_isolated("composite", "isolated_composites.chatty_failing", "tellurium", _ISO_REQ)
+    assert str(ei.value) == ("isolated tellurium run failed: "
+                             "RuntimeError: engine exploded while integrating")
+
+
+def test_isolated_hard_crash_falls_back_to_stderr(isolated_composites):
+    with pytest.raises(RuntimeError) as ei:
+        _run_isolated("composite", "isolated_composites.hard_crash", "tellurium", _ISO_REQ)
+    assert str(ei.value) == "isolated tellurium run failed: fatal: native engine aborted"
+
+
+def test_isolated_timeout_is_reported_cleanly(isolated_composites):
+    with pytest.raises(RuntimeError) as ei:
+        _run_isolated("composite", "isolated_composites.hang", "tellurium", _ISO_REQ, timeout_s=3)
+    assert str(ei.value) == "isolated tellurium run timed out after 3 s"
