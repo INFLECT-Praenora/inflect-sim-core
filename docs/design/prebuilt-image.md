@@ -39,7 +39,8 @@ version 2.
   0.1.1 requires `bigraph-schema>=1.8.3,<1.8.4`, while this repo's `uv.lock` resolves 1.8.4, so the relock
   downgrades it.
 - **Install** this package into the base image's venv with `uv pip install` at the pinned commit; do not `uv sync`
-  the workbench extras (the image should not import `vivarium_workbench`, as in viva-pde-particle's image). The base
+  the `dev`/`serve` extras. `vivarium-workbench` is a base dependency of this repo, so it is still installed; the
+  image must not import `vivarium_workbench`, as in viva-pde-particle's image. The base
   venv holds `process-bigraph==1.11.1` and `bigraph-schema==1.8.3` (viva-biogears' `docker/compose-constraints.txt`,
   the core compose-api's runner was written for), while this repo requires `process-bigraph>=1.11.2`: the install
   would replace the base's core, so the image test must run the runner on the result (open question 5).
@@ -74,6 +75,31 @@ compliance case and the release. Nothing in this repo changes compose-api. viva-
 and manifest entry in compose-api 0.7.105, compliance case from cluster runs in 0.7.106, then each image registered by
 digest as a version (`compose-api environments create`, then `environments default`).
 
+## Relation to praenora-runtime-pyenv
+
+[praenora-runtime-pyenv](https://github.com/INFLECT-Praenora/praenora-runtime-pyenv) does not use this image, and
+this image does not use it. They are two independent ways to ship this repository:
+
+- pyenv takes this repo as a git submodule (`external/inflect-sim-core`, pinned at `9a10a27`, 9 commits behind
+  `main`) and builds, with CMake, a relocatable CPython 3.12 bundle (a directory or archive, not a container) for
+  the Praenora runtime. It published v0.1.0 (Linux x86-64, macOS arm64 and Windows x86-64 bundles) on
+  2026-11-25; its README says the Praenora runtime does not consume the bundles yet.
+- This image layers this repo on viva-biogears' compose-api base image, for compose-api's runner.
+
+What they share is the BioGears pin coupling: viva-biogears and pybiogears must match, or the engine returns NaN
+(pyenv's [`docs/upstreams.md`](https://github.com/INFLECT-Praenora/praenora-runtime-pyenv/blob/main/docs/upstreams.md#biogears)
+says the same). pyenv has no viva-biogears pin of its own: its `uv.lock` takes viva-biogears from this repo's
+`biogears` extra (today `8d02019`, 0.1.0), and it builds pybiogears from its own submodule at `01db2ef`, the commit
+viva-biogears 0.1.1 (`1a412b3`) pins in its `engine` extra. So the bump this layer starts with (`8d02019` to
+`1a412b3`) also moves pyenv's viva-biogears and keeps its pair matched, as long as this repo pins plain
+`viva-biogears` (not `viva-biogears[engine]`, which would add a second pybiogears source). When pyenv moves its
+submodule to a commit that includes the bump, its build stops (first `uv lock --check` at configuration, then the
+bundle step's `PRAENORA_PYENV_EXPECTED_VERSIONS`, which lists `viva-biogears=0.1.0`, in
+[`cmake/PraenoraPyenvVersions.cmake`](https://github.com/INFLECT-Praenora/praenora-runtime-pyenv/blob/main/cmake/PraenoraPyenvVersions.cmake))
+until its maintainers re-lock and record 0.1.1, as those checks are meant to.
+
+Whether this image should instead be built from the pyenv bundle is not decided here.
+
 ## Open questions
 
 1. Which composite is the trial: the BioGears sepsis one, or a smaller one (a fast first proof before any 48 h run)?
@@ -84,4 +110,8 @@ digest as a version (`compose-api environments create`, then `environments defau
    workflow carries no template stamp, as viva-pde-particle's does.
 5. Does the runner work on the `process-bigraph` this repo requires (>= 1.11.2) after it replaces the base's 1.11.1,
    and on the `bigraph-schema` the image ends up with (base 1.8.3; viva-biogears 0.1.1 caps it below 1.8.4), or
-   must this repo accept the base's versions in the image? (Answered by the contract test.)
+   must this repo accept the base's versions in the image? (Answered by the contract test.) Partial evidence:
+   praenora-runtime-pyenv's v0.1.0 bundles hold `process-bigraph` 1.11.2 with `bigraph-schema` 1.8.3 (with
+   simulation-core `9a10a27` and viva-biogears 0.1.0), and its release build passed its checks, including a
+   simulation with each default engine, on Linux x86-64 and macOS arm64; that does not exercise compose-api's
+   runner.
