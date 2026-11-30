@@ -1,0 +1,123 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+`simulation-core` (package `viva_simulation_core`) is a viva-superpowers / process-bigraph workspace built for
+the ARPA-H INFLECT program: any simulator behind one typed contract, with engines swappable behind it. PR
+conventions are in `AGENTS.md`: feature PRs target `main` and open ready-for-review; investigation branches
+are drafts titled `investigation: …` and never merge.
+
+## Commands
+
+```bash
+uv sync --inexact --extra dev --extra serve --extra all   # --inexact: plain sync UNINSTALLS the native pybiogears
+uv run pytest                                   # fast suite (pyproject addopts = -m 'not slow')
+uv run pytest -m slow                           # real-engine / roadrunner-heavy tests; CI never runs these
+uv run pytest tests/test_contract.py::test_contract_sbml_model_in_results_and_verification_out
+uv run python scripts/lint-workspace.py         # workspace lint: schema, cross-refs, build_core() introspection
+uv lock --check                                 # CI fails on a stale uv.lock
+bash scripts/serve.sh                           # vivarium-workbench dashboard
+```
+
+CLI (`viva_simulation_core/cli/__main__.py`), each a separate subcommand of `uv run viva-sim`: `simulate`
+(the contract), `list`, `call`, `workflow`, `serve`, `run`.
+
+**Triage a red fast run before calling it a regression.** Several fast tests fail rather than skip when an
+engine is missing, and they also fail when the venv has drifted from `uv.lock` (a stale `viva-tellurium`
+without `TelluriumFullReportUTCStep` breaks `tests/test_run_engines.py`). Re-sync first (with `--inexact`: `pybiogears` and editable sibling checkouts aren't in the lock, and an exact
+sync removes them). Then check what
+`simulate()` can actually run with `engines.applicable_engines("sbml")`; `engines.available_engines()` only
+probes the wrapper packages. `tests/api/test_workflow_registry.py::test_viva_torch_is_importable_as_base_dep`
+is stale: viva-torch is the `surrogate` extra, not a base dependency. README's "fast tests need no engine /
+engine tests skip cleanly" is not true today.
+
+CI (`.github/workflows/workspace-ci.yml`, Python 3.12), in order: local-path check, `uv pip install -e
+".[dev,serve,all]"` (resolved from pyproject, not the lock), `uv lock --check`, lint, README-table freshness
+(non-blocking), workflow freshness against viva-template, `pytest tests/`, and a publish render check
+(`vivarium-workbench-publish`, after reinstalling `vivarium-workbench@main`). Workflow files and the README tables between `<!-- BEGIN:… -->`
+markers are generated: never hand-edit them (`vivarium-workbench gen-readme --workspace .` refreshes the
+tables). `julia` and `impulse` are not in the `all` extra, so CI never exercises them (`test_sepsis_hybrid.py`
+skips without `viva_impulse`).
+
+## Architecture
+
+**The front door is `simulate()`** (`contract.py`, re-exported from `__init__`): model in, `SimulationResult`
+out, carrying results plus a `VerificationReport` (ran / finite / admissible / optional cross-engine agreement /
+optional curated-card reproduction). How `model` is read:
+- A **curated `inflect-models-db` slug** is resolved in `simulate()` itself, and only when no `request=` is
+  passed (the card supplies model, observables, time window; `scenario=` picks initial conditions). With an
+  explicit `SimulationRequest` the slug is treated as SBML text and fails, so `viva-sim simulate <slug>`
+  (which always builds a request) does not work for slugs.
+- `_resolve_model` then treats any dotted id as a **registered composite** (built against `build_core()` and
+  stepped) and everything else as **SBML/Antimony** text or a file. Antimony is converted with tellurium even
+  when another engine is chosen.
+
+Engine dispatch (`_run`):
+- Composites run through `_run_composite` before any engine gate, so `engine=` is ignored for them (provenance
+  still records it).
+- SBML: `tellurium` / `copasi` have direct runners; `pysces` / `amici` go through
+  `analysis/run_engines.run_fullreport`; `_gate_engine` raises `EngineNotApplicable` / `EngineNotInstalled`
+  (naming the extra).
+- `cross_engine=` runs the second engine in a subprocess (`_engine_subproc.py`) because tellurium and COPASI
+  each statically link libSBML and can segfault in one process. Keep that isolation. On a composite,
+  `cross_engine=` re-runs the same composite (engine ignored), so its "agreement" proves nothing.
+
+**Engines are optional and lazily imported.** Engine imports sit inside function bodies (`contract.py`,
+`analysis/run_engines.py`, `composites/sepsis_engine.py`, `surrogate/backends/neural.py`); `engines.require()`
+is the guarded loader. The invariant: nothing reached by `import viva_simulation_core` or `build_core()`
+imports an engine at module load. Exception: with the `models-db` extra installed (it is in `all`),
+`models_db.register_all()` imports `inflect_models_db`, whose `run.py` imports the `viva_tellurium` wrapper at
+top level (not roadrunner itself). (`analysis/vc_adapter.py` imports viva_tellurium at top level but is only
+reached by dotted address.) Engine tables live in `engines.py`: `_ENGINES` (wrapper packages) and
+`_SBML_TRAJECTORY` (what `simulate()` can run on SBML); delegated engines also need
+`contract._DELEGATED_TRAJECTORY_ENGINES` and `run_engines._FULLREPORT_STEPS`.
+
+**`core.build_core()` is the core every composite and test must use**, not a bare `allocate_core()`.
+process-bigraph auto-discovery cannot see an editable install, so `build_core()` registers this package's
+Process/Step classes explicitly. It walks only top-level modules and subpackage `__init__`s (no recursion): a
+class in a subpackage registers only if that package's `__init__` re-exports it (see `steps/__init__.py`).
+Report-card Tests in `capability_cards.py` register this way. `build_core()` also chains in `workspace.yaml`
+imports, skipping `mode: reference` ones (the engine wrappers) so engines stay lazy.
+`tests/test_core_registration.py` checks only that `build_core()` succeeds and the package's classes are
+registered; the reference-mode skip in `core.py` is untested.
+
+**Composites register on import.** `composites/__init__.py` imports each `@composite_generator` module
+(`sepsis_sbml`, `sepsis_sbml_eventfree_valve`, `sepsis_cosim`, `sepsis_hybrid`, `lotka_volterra`) and calls
+`models_db.register_all()`, which registers each curated model as `modelsdb_<slug>` (hyphens to underscores;
+naming is done in `inflect_models_db.bigraph`), or does nothing without the database. The sepsis composites
+read their SBML from `workspace/investigations/biogears-sbml-sepsis/sources/`.
+
+**Orchestration is not the simulator.** `orchestration.py` (`catalog`/`call`/`connect`/`run`/`serve`, over
+`api/workflow.py` + `serving.py`) is re-exported for backward compatibility only; new run paths go through
+`simulate()`.
+
+**Research content** lives under `workspace/`. Studies are nested inside investigations:
+`workspace/investigations/<slug>/investigation.yaml` and `studies/<NN-slug>/study.yaml` (with `charts/`,
+`runs.db`, run scripts); many shared run/figure scripts sit at the investigation level (e.g.
+`biogears-sbml-sepsis/run_arms.py`, `make_*.py`). `workspace.yaml` `layout.studies` and `layout.composites`
+point at directories that do not exist. `tests/investigation/` (no orphans, every declared primary viz on disk)
+is hardcoded to `biogears-sbml-sepsis`; `simulation-core-contract` is not covered. `workspace.yaml` forces
+`runtime.default_emitter: sqlite` because the zarr emitter truncated interval-chunked SBML runs. Edit studies
+through the `/viva-*` skills (`/viva-study`, `/viva-investigation`, `/viva-run`, `/viva-report`), not by
+hand.
+
+## Invariants
+
+- **Pin by sha.** Ecosystem git deps are `@<sha>`, never a branch: inline in `pyproject.toml` (base deps +
+  engine extras), forced graph-wide by `[tool.uv] override-dependencies`, and mirrored as `ref:` in
+  `workspace.yaml` `imports:` (keep those refs equal to pyproject's). Check `uv.lock` itself after relocking:
+  a `branch=`/`rev=main` source there means a pin did not take effect. A branch pin crashes the publish runner
+  (AmbiguousAuthority); a viva-biogears that does not match the natively built
+  `pybiogears` (not pinned in this repo; see README) returns silent all-NaN physiology. Upgrade: bump the rev,
+  `uv lock`, run the BioGears smoke test in `README.md`.
+- **Engine extras ↔ `workspace.yaml` imports** (`tests/test_engine_imports_declared.py`): every `viva-*` extra
+  must be declared in `imports:` with `mode: reference`. The test ignores non-`viva-*` packages
+  (inflect-models-db) and does not compare refs.
+- **`tests/test_docs_no_dead_refs.py`** fails if `README.md` or top-level `docs/*.md` mention the deleted
+  digital-twin service or old surrogate modules, if `docs/api.md` / `docs/workflow-api.md` reappear, or if
+  README stops naming `viva-sim`, `serve`, `sweep`, `Nextflow`, `connect`, `catalog`. `docs/superpowers/` specs for that service are historical.
+- **No local paths** in dependency/build files (`scripts/check-no-local-paths.sh` scans pyproject, uv.lock,
+  requirements, setup); use editable installs of sibling checkouts (`uv pip install -e ../inflect-models-db`).
+
+Past feature specs and plans:
+`docs/superpowers/`. Workflow API reference: `docs/simulation-core.md`.
