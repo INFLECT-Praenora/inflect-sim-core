@@ -51,7 +51,7 @@ class VerificationReport:
     ran: bool
     finite: bool
     admissible: dict | None = None      # {observable: bool}
-    cross_engine: dict | None = None     # {engine, max_rel_diff, within_tolerance}
+    cross_engine: dict | None = None     # {engine, max_rel_diff, within_tolerance, compared}
     reproduces_card: dict | None = None  # {passed, converged, max_rel_change, checks:[...]}
     notes: list[str] = field(default_factory=list)
 
@@ -245,7 +245,8 @@ def _run(kind: str, payload, engine: str, req: SimulationRequest):
     return runner(payload, req)
 
 
-def _run_isolated(kind: str, payload, engine: str, req: SimulationRequest):
+def _run_isolated(kind: str, payload, engine: str, req: SimulationRequest,
+                  timeout_s: float = 1800.0):
     """Run one engine in its own process (tellurium and COPASI can't share one —
     each statically links libSBML). Used for the cross-engine verification."""
     import json as _json
@@ -255,12 +256,25 @@ def _run_isolated(kind: str, payload, engine: str, req: SimulationRequest):
     spec = {"kind": kind, "payload": payload,
             "request": {**asdict(req), "engine": engine, "cross_engine": None,
                         "verify": list(req.verify)}}
-    proc = subprocess.run([sys.executable, "-m", "viva_simulation_core._engine_subproc"],
-                          input=_json.dumps(spec), capture_output=True, text=True, timeout=1800)
-    if proc.returncode != 0:
-        raise RuntimeError(f"isolated {engine} run failed (rc={proc.returncode}): {proc.stderr[-400:]}")
-    data = _json.loads(proc.stdout)
-    return data["results"], data["wall"]
+    try:
+        proc = subprocess.run([sys.executable, "-m", "viva_simulation_core._engine_subproc"],
+                              input=_json.dumps(spec), capture_output=True, text=True, timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"isolated {engine} run timed out after {timeout_s:g} s") from None
+    # stdout is exactly one JSON document: {results, wall} or {error} (see _engine_subproc).
+    try:
+        data = _json.loads(proc.stdout)
+    except ValueError:  # no reply: the child died before writing one (e.g. a segfault)
+        data = {}
+    if not isinstance(data, dict):  # stray non-reply JSON on stdout
+        data = {}
+    if proc.returncode == 0 and "results" in data:
+        return data["results"], data["wall"]
+    why = data.get("error")
+    if why is None:
+        lines = [ln.strip() for ln in proc.stderr.splitlines() if ln.strip()]
+        why = lines[-1] if lines else f"exit code {proc.returncode}"
+    raise RuntimeError(f"isolated {engine} run failed: {why}")
 
 
 # ---------------------------------------------------------------------- verification
@@ -344,7 +358,10 @@ def _reproduces_card(results: dict, cv: dict) -> dict:
             "max_rel_change": worst, "checks": checks}
 
 
-def verify(results: dict, req: SimulationRequest, cross: dict | None = None) -> VerificationReport:
+def verify(results: dict, req: SimulationRequest, cross: dict | None = None,
+           cross_error: str | None = None) -> VerificationReport:
+    """``cross_error`` is why a requested cross-engine run could not produce results;
+    a requested check that could not run is unverified evidence, so it fails ``passed``."""
     checks = set(req.verify)
     ran = bool(results) and any(k != "time" and v for k, v in results.items())
     finite = _finite(results) if "finite" in checks else True
@@ -352,20 +369,47 @@ def verify(results: dict, req: SimulationRequest, cross: dict | None = None) -> 
     cross_engine = None
     notes = []
     if cross is not None:
-        a_all, b_all, worst = [], [], 0.0
+        worst, compared = 0.0, []
+        eng = req.cross_engine
         for k, v in results.items():
-            if k == "time" or v is None or k not in cross or cross[k] is None:
+            if k == "time":
                 continue
-            a = np.asarray(v, float); b = np.asarray(cross[k], float)[: len(a)]
-            sc = max(np.abs(a).max(), 1e-12)
-            worst = max(worst, float(np.max(np.abs(a[: len(b)] - b)) / sc))
-        cross_engine = {"engine": req.cross_engine, "max_rel_diff": worst,
-                        "within_tolerance": worst <= req.tolerance}
+            other = cross.get(k)
+            why = ("empty in primary output" if v is None or not len(v) else
+                   f"missing in {eng} output" if other is None else
+                   f"empty in {eng} output" if not len(other) else None)
+            if why:   # never hide an observable that was not compared
+                notes.append(f"cross-engine check ({eng}) did not compare: {k} ({why})")
+                continue
+            if len(v) != len(other):
+                notes.append(f"cross-engine check ({eng}) compared only the first "
+                             f"{min(len(v), len(other))} points of: {k} (primary {len(v)}, {eng} {len(other)})")
+            n = min(len(v), len(other))   # compare and scale over the overlap only
+            a = np.asarray(v, float)[:n]; b = np.asarray(other, float)[:n]
+            with np.errstate(invalid="ignore"):   # inf - inf -> nan is handled just below
+                diff = np.abs(a - b)
+            if not np.all(np.isfinite(diff)):
+                # A NaN/inf difference is unbounded disagreement, never agreement
+                # (Python's max(0.0, nan) would otherwise return 0.0).
+                notes.append(f"cross-engine check ({eng}) found non-finite values comparing: {k}")
+                worst = float("inf")
+            else:
+                sc = max(np.abs(a).max(), 1e-12)
+                worst = max(worst, float(np.max(diff) / sc))   # plain float: keeps the report JSON-serializable
+            compared.append(k)
+        if compared:
+            cross_engine = {"engine": eng, "max_rel_diff": worst,
+                            "within_tolerance": worst <= req.tolerance, "compared": compared}
+        elif cross_error is None:   # nothing compared = nothing verified
+            cross_error = f"no observable could be compared with {req.cross_engine}"
     passed = ran and finite
     if admissible is not None:
         passed = passed and all(admissible.values())
     if cross_engine is not None:
         passed = passed and cross_engine["within_tolerance"]
+    if cross_error is not None:
+        notes.append(f"cross-engine check ({req.cross_engine}) could not run: {cross_error}")
+        passed = False
     reproduces_card = None
     if req.card_validation is not None:
         reproduces_card = _reproduces_card(results, req.card_validation)
@@ -402,17 +446,20 @@ def simulate(model: Any, request: SimulationRequest | None = None, *,
     kind, payload = _resolve_model(model, req)
     results, wall = _run(kind, payload, req.engine, req)
 
-    cross = None
-    if req.cross_engine and req.cross_engine != req.engine:
+    cross = cross_error = None
+    if req.cross_engine and kind == "composite":
+        # _run_composite ignores the engine, so a "second" run would compare the composite with itself.
+        cross_error = "cross-engine checks apply to SBML models only; a composite runs its own engine"
+    elif req.cross_engine and req.cross_engine == req.engine:
+        cross_error = f"cross engine equals primary engine ({req.engine}), so it is not an independent check"
+    elif req.cross_engine:
         try:
             # isolate the second engine in its own process — tellurium + COPASI
             # cannot safely share one (libSBML static-link conflict).
             cross, _ = _run_isolated(kind, payload, req.cross_engine, req)
-        except Exception as e:  # cross-engine check is best-effort evidence, never fatal
-            cross = None
-            report_note = str(e)
-            results.setdefault("_cross_error", report_note)
-    report = verify(results, req, cross)
+        except Exception as e:  # never fatal; recorded in the verification, not the results
+            cross_error = str(e)
+    report = verify(results, req, cross, cross_error)
     provenance = {"model_kind": kind, "engine": req.engine, "cross_engine": req.cross_engine,
                   "duration": req.duration, "interval": req.interval,
                   "observables": req.observables, "parameters": req.parameters}

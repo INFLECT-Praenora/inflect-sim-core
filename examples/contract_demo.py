@@ -27,6 +27,8 @@ def _show(title: str, out) -> None:
     if v.cross_engine:
         print(f"  cross-engine {v.cross_engine['engine']}: rel diff "
               f"{v.cross_engine['max_rel_diff']:.1e}, within tol={v.cross_engine['within_tolerance']}")
+    for note in v.notes:
+        print(f"  note: {note}")
 
 
 def main() -> None:
