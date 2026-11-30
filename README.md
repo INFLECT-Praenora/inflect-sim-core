@@ -221,15 +221,20 @@ The ecosystem git dependencies are pinned to **explicit commits**, not
 extras (`viva-tellurium`, `viva-copasi`, `viva-biogears`, `viva-torch`,
 `viva-core`) use `@<sha>` direct git references in `pyproject.toml` (so plain
 `pip install "...[engine]"` resolves them), and the transitive-only pins live in
-`[tool.uv.sources]`. This is deliberate: a bare `branch = "main"` drifts — the
+`[tool.uv] override-dependencies` (uv applies `[tool.uv.sources]` only to this
+project's own declared dependencies, so a source there cannot pin a transitive
+one). `viva-superpowers` and `viva-workspace` also keep a `[tool.uv.sources]`
+entry at the same commit, because praenora-runtime-pyenv reads it from this file;
+bump both together. This is deliberate: a bare `branch = "main"` drifts — the
 lockfile pins one commit while `main` moves on, so a later `uv lock --upgrade`
 silently mixes incompatible versions. That is exactly what once broke the real
 engine (a stale `viva-biogears` against a newer `pybiogears`, producing silent
 all-NaN physiology). A `?branch=main#<sha>` form in `uv.lock` also crashes the
-publish runner (AmbiguousAuthority); the lock is kept to `?rev=` form.
+publish runner (AmbiguousAuthority); the lock is kept to `?rev=<sha>` form
+(enforced by `tests/test_pins.py`).
 
 **So:** `uv sync` always reproduces the known-good set. To upgrade a dependency,
-bump its `rev` in `pyproject.toml` **and** `pybiogears` together where they are
+bump its `@<sha>` pin in `pyproject.toml` **and** `pybiogears` together where they are
 coupled, then `uv lock` and run the engine smoke test below.
 
 ## The real BioGears engine (optional)

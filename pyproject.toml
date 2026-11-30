@@ -104,27 +104,36 @@ allow-direct-references = true
 packages = ["viva_simulation_core"]
 
 [tool.uv.sources]
-# First-party engine + workbench deps are pinned as @<sha> direct git references
-# inline (base dependencies + the engine extras above) so a plain `pip install`
-# resolves them too. Only the TRANSITIVE pin lives here:
-# Transitive (via viva-discovery-engine); pin a rev so it is not a drifting branch=main
-# pin — a branch pin makes uv inject a credential at resolve time and crash the
-# publish runner's `uv sync` with AmbiguousAuthority.
+# uv ignores these for transitive-only packages (the real pins are the overrides below).
+# They stay, one entry per line with `rev = "<sha>"`, because praenora-runtime-pyenv's
+# configuration reads them from this file (praenora_pyenv_check_sources). Keep each equal to
+# its override; tests/test_pins.py fails if they differ.
+viva-superpowers = { git = "https://github.com/vivarium-collective/viva-superpowers.git", rev = "a6379523c7e435affbe2f81fe698adaf5d781aac" }
 viva-workspace = { git = "https://github.com/vivarium-collective/viva-workspace.git", rev = "7ad2eb1a43bbb502158a69982c608f5aa66a1de6" }
-# Transitive via the engine extras' closure (viva-superpowers -> viva-basic-processes).
-# Pin to rev for the same reason as viva-workspace: a branch=main source in the
-# lock crashes the publish runner's uv sync with AmbiguousAuthority.
-viva-superpowers = { git = "https://github.com/vivarium-collective/viva-superpowers.git", rev = "fe4064a65d1da63452af73de49e57cc975f47bb4" }
-viva-basic-processes = { git = "https://github.com/vivarium-collective/viva-basic-processes.git", rev = "f9ea4bd35f1ab94e4a8e9e715eaf78da0d04fcc4" }
 
 [tool.uv]
+# First-party engine + workbench deps are pinned as @<sha> direct git references
+# inline (base dependencies + the engine extras above) so a plain `pip install`
+# resolves them too. TRANSITIVE pins live here, not in [tool.uv.sources]: uv applies
+# a project's sources only to its own declared dependencies (a source for a
+# transitive-only package is silently ignored), while overrides apply graph-wide.
+# A branch ref in uv.lock drifts and crashes the publish runner's `uv sync` with
+# AmbiguousAuthority; tests/test_pins.py enforces every lock git source is a commit.
 # inflect-models-db pins viva-tellurium@2d07d06 while the tellurium extra pins
 # 7490aa2; uv rejects two git URLs for one package. Force the whole graph onto
 # sim-core's rev (keep in sync with the `tellurium` extra); viva-amici/viva-pysces
 # pull vivarium-workbench@main, so pin it to the base dependency's sha likewise.
+# vivarium-workbench's own [tool.uv.sources] tracks viva-superpowers,
+# viva-basic-processes and viva-workspace on branch=main, and the engine wrappers
+# require engine-core@main: pin each to a commit. An override replaces the whole
+# requirement, so viva-superpowers keeps the [evaluator] extra workbench asks for.
 override-dependencies = [
   "vivarium-workbench @ git+https://github.com/vivarium-collective/vivarium-workbench.git@cd6258699f61674021b24a15e7d93cea4c5c5d0a",
   "viva-tellurium @ git+https://github.com/vivarium-collective/viva-tellurium@7490aa2d6973f130553882bc06c338264a4c89bd",
+  "viva-superpowers[evaluator] @ git+https://github.com/vivarium-collective/viva-superpowers.git@a6379523c7e435affbe2f81fe698adaf5d781aac",
+  "viva-basic-processes @ git+https://github.com/vivarium-collective/viva-basic-processes.git@6df549394fbbc1a513acf0b2fbcde731ec6024d2",
+  "viva-workspace @ git+https://github.com/vivarium-collective/viva-workspace.git@7ad2eb1a43bbb502158a69982c608f5aa66a1de6",
+  "engine-core @ git+https://github.com/vivarium-collective/engine-core.git@161b42a3add84468a673dd620972bb1e610f1978",
 ]
 
 [tool.simulation-core.biogears]
