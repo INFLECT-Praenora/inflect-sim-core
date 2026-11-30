@@ -239,9 +239,16 @@ Only the real-engine arm of the `biogears-sbml-sepsis` investigation needs the
 native BioGears 8.2.0 C++ engine plus its Python bindings (`pybiogears`). Build
 them together — do **not** mix a hand-built `pybiogears` with a different
 `viva-biogears` than the one pinned above, or the engine silently returns NaN.
+Both halves are pinned together in `[tool.simulation-core.biogears]` in
+`pyproject.toml` (the single source of truth downstream builders read);
+`scripts/check-biogears-pairing.py` keeps that manifest in step with the
+`biogears` extra.
 
-    # 1. Clone the pinned pybiogears (vivarium-collective fork):
+    # 1. Clone the PAIRED pybiogears commit (vivarium-collective fork). The exact
+    #    sha is [tool.simulation-core.biogears].pybiogears_commit in pyproject.toml:
+    PYB=$(python3 -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['tool']['simulation-core']['biogears']['pybiogears_commit'])")
     git clone https://github.com/vivarium-collective/pybiogears ~/code/pybiogears
+    git -C ~/code/pybiogears checkout "$PYB"      # the commit the pinned viva-biogears pairs with
 
     # 2. Build BioGears 8.2.0 + pybiogears together (this applies the macOS
     #    load-path repair that a plain `pip install` skips):
@@ -261,6 +268,7 @@ them together — do **not** mix a hand-built `pybiogears` with a different
     uv run python run_arms.py --engine engine --severity 3 --horizon-hours 0.2
 
 If you see `SBP=nan`: the native engine and `pybiogears` are out of step with the
-pinned `viva-biogears`. Rebuild `pybiogears` from the fork's current `main` and
-re-run step 3 — `pybiogears` must match the `viva-biogears` commit pinned in
-`pyproject.toml`.
+pinned `viva-biogears`. Re-check out `pybiogears` at the paired
+`[tool.simulation-core.biogears].pybiogears_commit` (step 1) and re-run step 3 —
+do **not** use `pybiogears` `main`, which drifts; the pair is matched only at the
+two commits recorded in that manifest.
