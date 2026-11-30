@@ -59,8 +59,14 @@ Engine dispatch (`_run`):
   `analysis/run_engines.run_fullreport`; `_gate_engine` raises `EngineNotApplicable` / `EngineNotInstalled`
   (naming the extra).
 - `cross_engine=` runs the second engine in a subprocess (`_engine_subproc.py`) because tellurium and COPASI
-  each statically link libSBML and can segfault in one process. Keep that isolation. On a composite,
-  `cross_engine=` re-runs the same composite (engine ignored), so its "agreement" proves nothing.
+  each statically link libSBML and can segfault in one process. Keep that isolation. The child's stdout
+  carries only its one JSON reply (`{results, wall}` or `{error}`); fd 1 points at stderr during the run.
+- A requested cross-engine check either runs and compares at least one observable, or fails `passed` with a
+  one-line reason in `verification.notes`; it never crashes and never reports agreement it didn't measure.
+  It fails that way when the second engine can't run, when it shares no observable with the primary run, when
+  `cross_engine == engine`, and on a composite (`cross_engine=` doesn't run: cross-engine checks apply to SBML
+  models only). When it does run, `cross_engine["compared"]` lists the observables compared, and each one not
+  compared (or compared only on a truncated overlap) gets its own note without changing `passed`.
 
 **Engines are optional and lazily imported.** Engine imports sit inside function bodies (`contract.py`,
 `analysis/run_engines.py`, `composites/sepsis_engine.py`, `surrogate/backends/neural.py`); `engines.require()`
