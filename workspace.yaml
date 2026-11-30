@@ -71,7 +71,7 @@ imports:
     description: "Julia DifferentialEquations.jl engine — exact ODE via juliacall. Heavy (downloads + precompiles a Julia stack). Optional extra: julia."
   inflect-models-db:
     source: "git+https://github.com/INFLECT-Praenora/inflect-models-db"
-    ref: "152d6f5297f0026f4cb2ef215d03ff8d9613d0e8"
+    ref: "a2270ef972b90758dfa8e1ad2b7cafcb4832dffc"
     mode: reference
     description: "Curated paper-extracted model database. SOURCE of models (not an engine): every model is discoverable as a composite and runs by slug via simulate(). Optional extra: models-db."
 
