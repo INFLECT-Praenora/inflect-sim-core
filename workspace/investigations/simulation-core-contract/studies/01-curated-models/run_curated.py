@@ -29,7 +29,7 @@ def run_curated_models() -> list[dict]:
                                 for k, s in out.results.items() if k != "time"},
             "trajectory": {k: list(v_) for k, v_ in out.results.items()},
             "verification": {"passed": v.passed, "ran": v.ran, "finite": v.finite,
-                             "admissible": v.admissible, "cross_engine": v.cross_engine,
+                             "admissible": v.admissible, "cross_engine": v.cross_engine, "notes": v.notes,
                              "reproduces_card": v.reproduces_card},
             "engines_applicable": list(applicable_engines("sbml")),
         })

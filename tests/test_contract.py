@@ -76,7 +76,50 @@ def test_contract_failed_cross_engine_is_recorded_not_fatal():
     assert out["cross_engine"] is None                       # no agreement was measured
     assert out["passed"] is False                            # requested-but-unverified != passed
     assert len(out["notes"]) == 1
-    assert "biogears" in out["notes"][0] and "EngineNotApplicable" in out["notes"][0]
+    note = out["notes"][0]
+    # A clean one-line reason from the subprocess, not a raw stderr tail of the traceback.
+    assert ("isolated biogears run failed: EngineNotApplicable: engine 'biogears' cannot run "
+            "this sbml model") in note
+    for leak in ("Traceback", 'File "', ".py", str(ROOT), "viva_simulation_core/", "\n"):
+        assert leak not in note, f"note leaks {leak!r}: {note}"
+
+
+def test_contract_composite_cross_engine_is_not_a_fake_pass():
+    # Regression: _run_composite ignores the engine, so the "cross" run re-ran the same
+    # composite and compared it with itself (max_rel_diff 0.0, passed=True).
+    out = _simulate_subprocess(
+        'out = simulate("viva_simulation_core.composites.sepsis_sbml.sepsis_sbml", '
+        'SimulationRequest(duration=100, interval=20, observables=["MAP","TI"], parameters={"severity":1}, '
+        'cross_engine="copasi"))')
+    assert out["n"] >= 2 and out["ran"] and out["finite"]
+    assert out["cross_engine"] is None and out["passed"] is False
+    assert len(out["notes"]) == 1 and "SBML models only" in out["notes"][0]
+
+
+def test_contract_cross_engine_equal_to_engine_is_not_a_check():
+    # Regression: cross_engine == engine used to be skipped silently, leaving passed=True.
+    out = _simulate_subprocess(
+        'out = simulate(SBML, duration=120, interval=60, observables=["MAP","SVR"], cross_engine="tellurium")')
+    assert out["ran"] and out["finite"]
+    assert out["cross_engine"] is None and out["passed"] is False
+    assert len(out["notes"]) == 1 and "equals primary engine (tellurium)" in out["notes"][0]
+
+
+def test_verify_cross_skips_empty_series():
+    # Regression: an empty series on either side raised "zero-size array" in np.max.
+    results = {"time": [0, 1], "MAP": [95.0, 96.0], "TI": [], "SVR": [1.0, 1.1]}
+    cross = {"time": [0, 1], "MAP": [95.0, 96.0], "TI": [], "SVR": []}
+    rep = verify(results, SimulationRequest(observables=["MAP", "TI", "SVR"], cross_engine="copasi"), cross)
+    assert rep.cross_engine == {"engine": "copasi", "max_rel_diff": 0.0, "within_tolerance": True}
+    assert rep.passed is True and rep.notes == []
+
+
+def test_verify_cross_with_no_common_observable_fails():
+    # Regression: nothing compared left worst=0.0, which reported agreement it never measured.
+    results = {"time": [0, 1], "MAP": [95.0, 96.0]}
+    rep = verify(results, SimulationRequest(observables=["MAP"], cross_engine="copasi"), {"time": [0, 1]})
+    assert rep.cross_engine is None and rep.passed is False
+    assert rep.notes == ["cross-engine check (copasi) could not run: no observable in common with copasi"]
 
 
 def test_verify_cross_error_fails_and_is_noted():

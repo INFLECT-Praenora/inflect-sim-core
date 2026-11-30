@@ -255,10 +255,20 @@ def _run_isolated(kind: str, payload, engine: str, req: SimulationRequest):
     spec = {"kind": kind, "payload": payload,
             "request": {**asdict(req), "engine": engine, "cross_engine": None,
                         "verify": list(req.verify)}}
-    proc = subprocess.run([sys.executable, "-m", "viva_simulation_core._engine_subproc"],
-                          input=_json.dumps(spec), capture_output=True, text=True, timeout=1800)
+    try:
+        proc = subprocess.run([sys.executable, "-m", "viva_simulation_core._engine_subproc"],
+                              input=_json.dumps(spec), capture_output=True, text=True, timeout=1800)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"isolated {engine} run timed out after 1800 s") from None
     if proc.returncode != 0:
-        raise RuntimeError(f"isolated {engine} run failed (rc={proc.returncode}): {proc.stderr[-400:]}")
+        # _engine_subproc reports {"error": "<Type>: <message>"} as its last stdout line;
+        # a hard crash (e.g. a segfault) leaves only stderr, if anything.
+        try:
+            why = _json.loads(proc.stdout.strip().splitlines()[-1])["error"]
+        except (IndexError, ValueError, KeyError, TypeError):
+            lines = [ln.strip() for ln in proc.stderr.splitlines() if ln.strip()]
+            why = lines[-1] if lines else f"exit code {proc.returncode}"
+        raise RuntimeError(f"isolated {engine} run failed: {why}")
     data = _json.loads(proc.stdout)
     return data["results"], data["wall"]
 
@@ -355,15 +365,20 @@ def verify(results: dict, req: SimulationRequest, cross: dict | None = None,
     cross_engine = None
     notes = []
     if cross is not None:
-        a_all, b_all, worst = [], [], 0.0
+        worst, compared = 0.0, 0
         for k, v in results.items():
-            if k == "time" or v is None or k not in cross or cross[k] is None:
+            other = cross.get(k)
+            if k == "time" or v is None or other is None or not len(v) or not len(other):
                 continue
-            a = np.asarray(v, float); b = np.asarray(cross[k], float)[: len(a)]
+            a = np.asarray(v, float); b = np.asarray(other, float)[: len(a)]
             sc = max(np.abs(a).max(), 1e-12)
             worst = max(worst, float(np.max(np.abs(a[: len(b)] - b)) / sc))
-        cross_engine = {"engine": req.cross_engine, "max_rel_diff": worst,
-                        "within_tolerance": worst <= req.tolerance}
+            compared += 1
+        if compared:
+            cross_engine = {"engine": req.cross_engine, "max_rel_diff": worst,
+                            "within_tolerance": worst <= req.tolerance}
+        elif cross_error is None:   # nothing compared = nothing verified
+            cross_error = f"no observable in common with {req.cross_engine}"
     passed = ran and finite
     if admissible is not None:
         passed = passed and all(admissible.values())
@@ -409,7 +424,12 @@ def simulate(model: Any, request: SimulationRequest | None = None, *,
     results, wall = _run(kind, payload, req.engine, req)
 
     cross = cross_error = None
-    if req.cross_engine and req.cross_engine != req.engine:
+    if req.cross_engine and kind == "composite":
+        # _run_composite ignores the engine, so a "second" run would compare the composite with itself.
+        cross_error = "cross-engine checks apply to SBML models only; a composite runs its own engine"
+    elif req.cross_engine and req.cross_engine == req.engine:
+        cross_error = f"cross engine equals primary engine ({req.engine}), so it is not an independent check"
+    elif req.cross_engine:
         try:
             # isolate the second engine in its own process — tellurium + COPASI
             # cannot safely share one (libSBML static-link conflict).

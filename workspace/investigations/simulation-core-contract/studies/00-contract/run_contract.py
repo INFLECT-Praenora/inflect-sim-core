@@ -47,7 +47,8 @@ def main() -> None:
             "n_points": len(out.results.get("time", [])),
             "results_end": {k: (s[-1] if s else None) for k, s in out.results.items() if k != "time"},
             "verification": {"passed": v.passed, "ran": v.ran, "finite": v.finite,
-                             "admissible": v.admissible, "cross_engine": v.cross_engine},
+                             "admissible": v.admissible, "cross_engine": v.cross_engine,
+                             "notes": v.notes},
             "provenance": out.provenance,
             # keep one run's trajectory for the results panel
             "trajectory": ({"time_h": [t / 3600 for t in out.results["time"]],
