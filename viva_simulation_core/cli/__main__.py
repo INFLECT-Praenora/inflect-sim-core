@@ -223,6 +223,28 @@ def serve_cmd(
         console.print({k: v[-1] for k, v in final.items()})
 
 
+@app.command(name="runtime")
+def runtime_cmd(
+    host: str = typer.Option("127.0.0.1", "--host", help="Bind address."),
+    port: int = typer.Option(8000, "--port", help="Bind port."),
+) -> None:
+    """Serve the module runtime: the simulate() contract over HTTP (GET /health,
+    GET /catalog, POST /simulate) — any registered module through one contract."""
+    from viva_simulation_core.runtime_service import runtime_app
+
+    app_ = runtime_app()  # raises EngineNotInstalled-style error if starlette is absent
+    try:
+        import uvicorn
+    except ImportError:
+        raise typer.BadParameter(
+            "the runtime service needs uvicorn — install it with: "
+            "pip install 'simulation-core[serve]'"
+        )
+    console.print(f"module runtime service on http://{host}:{port}  "
+                  f"(GET /health, GET /catalog, POST /simulate)")
+    uvicorn.run(app_, host=host, port=port)
+
+
 @app.command(name="simulate")
 def simulate_cmd(
     model: str = typer.Argument(..., help="SBML/Antimony file or a dotted composite id."),
