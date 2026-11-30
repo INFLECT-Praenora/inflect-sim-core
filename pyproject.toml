@@ -127,6 +127,25 @@ override-dependencies = [
   "viva-tellurium @ git+https://github.com/vivarium-collective/viva-tellurium@7490aa2d6973f130553882bc06c338264a4c89bd",
 ]
 
+[tool.simulation-core.biogears]
+# BioGears pairing — the single source of truth for the two halves of the
+# native BioGears engine, so downstream builders (praenora-runtime-pyenv, the
+# compose-api prebuilt image) read ONE authoritative pair instead of each
+# rediscovering it. BioGears is NOT pip-installed: its C++ engine + Python
+# bindings (pybiogears) are built natively, so neither the lock nor the
+# `biogears` extra records the pybiogears half. A pybiogears built at a
+# different commit than the one the pinned viva-biogears expects returns silent
+# all-NaN physiology (no exception). `viva_biogears_commit` MUST equal the sha
+# in the `biogears` extra above; when it is bumped, move `pybiogears_commit` to
+# the paired commit (the one viva-biogears' image build / pybiogears'
+# install script pairs with) and run the README BioGears smoke test.
+# `scripts/check-biogears-pairing.py` enforces the first equality in CI.
+viva_biogears_commit = "8d0201976b2b3a008bc6406fdfe3f980d9bcb77f"
+pybiogears_commit = "01db2efc3db1aaae5a01cf8f1ccef725c60d0c30"
+# Platforms the native pair builds on (pybiogears' install script covers macOS +
+# Linux only; BioGears is unavailable on Windows).
+platforms = ["linux", "macos"]
+
 [tool.pytest.ini_options]
 markers = ["slow: real-engine / roadrunner-heavy integration tests (run with `pytest -m slow`)"]
 addopts = "-m 'not slow'"
