@@ -60,10 +60,12 @@ Engine dispatch (`_run`):
   (naming the extra).
 - `cross_engine=` runs the second engine in a subprocess (`_engine_subproc.py`) because tellurium and COPASI
   each statically link libSBML and can segfault in one process. Keep that isolation. The child's stdout
-  carries only its one JSON reply (`{results, wall}` or `{error}`); fd 1 points at stderr during the run.
+  carries only its one JSON reply (`{results, wall}` or `{error}`): fd 1 points at stderr from the start of
+  `main()`, so only output written while the package itself is being imported could reach the reply.
 - A requested cross-engine check either runs and compares at least one observable, or fails `passed` with a
-  one-line reason in `verification.notes`; it never crashes and never reports agreement it didn't measure.
-  It fails that way when the second engine can't run, when it shares no observable with the primary run, when
+  one-line reason in `verification.notes`; it never crashes and never reports agreement it didn't measure (a
+  NaN/inf difference counts as unbounded disagreement, `max_rel_diff = inf`).
+  It fails that way when the second engine can't run, when no observable can be compared, when
   `cross_engine == engine`, and on a composite (`cross_engine=` doesn't run: cross-engine checks apply to SBML
   models only). When it does run, `cross_engine["compared"]` lists the observables compared, and each one not
   compared (or compared only on a truncated overlap) gets its own note without changing `passed`.

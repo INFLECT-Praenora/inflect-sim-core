@@ -63,6 +63,31 @@ def test_contract_cross_engine_verification():
     ce = out["cross_engine"]
     assert ce is not None and ce["engine"] == "copasi"
     assert ce["within_tolerance"] is True and ce["max_rel_diff"] < 1e-2
+    assert ce["compared"] == ["MAP", "SVR"] and out["notes"] == []
+    assert out["passed"] is True
+
+
+def test_verify_cross_nan_difference_is_disagreement_not_agreement():
+    # Regression: max(0.0, nan) is 0.0, so a second engine that diverged to NaN passed.
+    ok = {"time": [0, 1], "MAP": [1.0, 2.0]}
+    req = SimulationRequest(observables=["MAP"], cross_engine="copasi")
+    rep = verify(ok, req, cross={"time": [0, 1], "MAP": [float("nan"), 2.0]})
+    assert rep.cross_engine["within_tolerance"] is False
+    assert rep.cross_engine["max_rel_diff"] == float("inf")
+    assert rep.cross_engine["compared"] == ["MAP"]
+    assert rep.passed is False
+    assert rep.notes == ["cross-engine check (copasi) found non-finite values comparing: MAP"]
+
+
+def test_verify_cross_scale_uses_overlap_only():
+    # Regression: the scale was taken over the whole primary series while the difference
+    # covered only the overlap, so an inf past the end of a shorter cross series made a
+    # real difference of 3.0 read as 0.0 ("agreement").
+    req = SimulationRequest(observables=["MAP"], cross_engine="copasi", verify=())
+    rep = verify({"time": [0, 1, 2], "MAP": [1.0, 2.0, float("inf")]}, req,
+                 cross={"time": [0, 1], "MAP": [1.0, 5.0]})
+    assert rep.cross_engine["max_rel_diff"] == 1.5           # |2 - 5| / max(|1|, |2|)
+    assert rep.cross_engine["within_tolerance"] is False and rep.passed is False
 
 
 def test_contract_failed_cross_engine_is_recorded_not_fatal():
@@ -140,7 +165,7 @@ def test_verify_cross_with_no_common_observable_fails():
     rep = verify(results, SimulationRequest(observables=["MAP"], cross_engine="copasi"), {"time": [0, 1]})
     assert rep.cross_engine is None and rep.passed is False
     assert rep.notes == ["cross-engine check (copasi) did not compare: MAP (missing in copasi output)",
-                         "cross-engine check (copasi) could not run: no observable in common with copasi"]
+                         "cross-engine check (copasi) could not run: no observable could be compared with copasi"]
 
 
 def test_verify_cross_error_fails_and_is_noted():

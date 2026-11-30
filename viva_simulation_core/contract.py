@@ -51,7 +51,7 @@ class VerificationReport:
     ran: bool
     finite: bool
     admissible: dict | None = None      # {observable: bool}
-    cross_engine: dict | None = None     # {engine, max_rel_diff, within_tolerance}
+    cross_engine: dict | None = None     # {engine, max_rel_diff, within_tolerance, compared}
     reproduces_card: dict | None = None  # {passed, converged, max_rel_change, checks:[...]}
     notes: list[str] = field(default_factory=list)
 
@@ -266,6 +266,8 @@ def _run_isolated(kind: str, payload, engine: str, req: SimulationRequest,
         data = _json.loads(proc.stdout)
     except ValueError:  # no reply: the child died before writing one (e.g. a segfault)
         data = {}
+    if not isinstance(data, dict):  # stray non-reply JSON on stdout
+        data = {}
     if proc.returncode == 0 and "results" in data:
         return data["results"], data["wall"]
     why = data.get("error")
@@ -382,15 +384,24 @@ def verify(results: dict, req: SimulationRequest, cross: dict | None = None,
             if len(v) != len(other):
                 notes.append(f"cross-engine check ({eng}) compared only the first "
                              f"{min(len(v), len(other))} points of: {k} (primary {len(v)}, {eng} {len(other)})")
-            a = np.asarray(v, float); b = np.asarray(other, float)[: len(a)]
-            sc = max(np.abs(a).max(), 1e-12)
-            worst = max(worst, float(np.max(np.abs(a[: len(b)] - b)) / sc))
+            n = min(len(v), len(other))   # compare and scale over the overlap only
+            a = np.asarray(v, float)[:n]; b = np.asarray(other, float)[:n]
+            with np.errstate(invalid="ignore"):   # inf - inf -> nan is handled just below
+                diff = np.abs(a - b)
+            if not np.all(np.isfinite(diff)):
+                # A NaN/inf difference is unbounded disagreement, never agreement
+                # (Python's max(0.0, nan) would otherwise return 0.0).
+                notes.append(f"cross-engine check ({eng}) found non-finite values comparing: {k}")
+                worst = float("inf")
+            else:
+                sc = max(np.abs(a).max(), 1e-12)
+                worst = max(worst, float(np.max(diff) / sc))   # plain float: keeps the report JSON-serializable
             compared.append(k)
         if compared:
             cross_engine = {"engine": eng, "max_rel_diff": worst,
                             "within_tolerance": worst <= req.tolerance, "compared": compared}
         elif cross_error is None:   # nothing compared = nothing verified
-            cross_error = f"no observable in common with {req.cross_engine}"
+            cross_error = f"no observable could be compared with {req.cross_engine}"
     passed = ran and finite
     if admissible is not None:
         passed = passed and all(admissible.values())
