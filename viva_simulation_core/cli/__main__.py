@@ -255,6 +255,8 @@ def simulate_cmd(
         console.print(f"  cross-engine ({v.cross_engine['engine']}): "
                       f"max rel diff {v.cross_engine['max_rel_diff']:.2e}, "
                       f"within tolerance: {v.cross_engine['within_tolerance']}")
+    for note in v.notes:
+        console.print(f"  note: {note}", markup=False)   # notes carry raw error text, e.g. "[copasi]"
 
 
 def main() -> None:

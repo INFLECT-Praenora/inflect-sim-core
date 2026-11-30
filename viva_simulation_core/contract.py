@@ -344,7 +344,10 @@ def _reproduces_card(results: dict, cv: dict) -> dict:
             "max_rel_change": worst, "checks": checks}
 
 
-def verify(results: dict, req: SimulationRequest, cross: dict | None = None) -> VerificationReport:
+def verify(results: dict, req: SimulationRequest, cross: dict | None = None,
+           cross_error: str | None = None) -> VerificationReport:
+    """``cross_error`` is why a requested cross-engine run could not produce results;
+    a requested check that could not run is unverified evidence, so it fails ``passed``."""
     checks = set(req.verify)
     ran = bool(results) and any(k != "time" and v for k, v in results.items())
     finite = _finite(results) if "finite" in checks else True
@@ -366,6 +369,9 @@ def verify(results: dict, req: SimulationRequest, cross: dict | None = None) -> 
         passed = passed and all(admissible.values())
     if cross_engine is not None:
         passed = passed and cross_engine["within_tolerance"]
+    if cross_error is not None:
+        notes.append(f"cross-engine check ({req.cross_engine}) could not run: {cross_error}")
+        passed = False
     reproduces_card = None
     if req.card_validation is not None:
         reproduces_card = _reproduces_card(results, req.card_validation)
@@ -402,17 +408,15 @@ def simulate(model: Any, request: SimulationRequest | None = None, *,
     kind, payload = _resolve_model(model, req)
     results, wall = _run(kind, payload, req.engine, req)
 
-    cross = None
+    cross = cross_error = None
     if req.cross_engine and req.cross_engine != req.engine:
         try:
             # isolate the second engine in its own process — tellurium + COPASI
             # cannot safely share one (libSBML static-link conflict).
             cross, _ = _run_isolated(kind, payload, req.cross_engine, req)
-        except Exception as e:  # cross-engine check is best-effort evidence, never fatal
-            cross = None
-            report_note = str(e)
-            results.setdefault("_cross_error", report_note)
-    report = verify(results, req, cross)
+        except Exception as e:  # never fatal; recorded in the verification, not the results
+            cross_error = str(e)
+    report = verify(results, req, cross, cross_error)
     provenance = {"model_kind": kind, "engine": req.engine, "cross_engine": req.cross_engine,
                   "duration": req.duration, "interval": req.interval,
                   "observables": req.observables, "parameters": req.parameters}

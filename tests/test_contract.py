@@ -13,6 +13,9 @@ import sys
 import textwrap
 from pathlib import Path
 
+import pytest
+
+from viva_simulation_core import engines
 from viva_simulation_core.contract import verify, SimulationRequest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +35,7 @@ def _simulate_subprocess(snippet: str) -> dict:
             "obs": [k for k in out.results if k != "time"],
             "passed": v.passed, "ran": v.ran, "finite": v.finite,
             "admissible": v.admissible, "cross_engine": v.cross_engine,
+            "notes": v.notes,
         }}))
     """)
     env = {**os.environ, "PYTHONPATH": str(ROOT)}
@@ -50,12 +54,38 @@ def test_contract_sbml_model_in_results_and_verification_out():
     assert out["admissible"] == {"MAP": True, "SVR": True, "TI": True}
 
 
+@pytest.mark.skipif(engines.engine_capability("sbml", "copasi") != "available",
+                    reason="copasi engine not installed")
 def test_contract_cross_engine_verification():
     out = _simulate_subprocess(
         'out = simulate(SBML, duration=120, interval=60, observables=["MAP","SVR"], cross_engine="copasi")')
     ce = out["cross_engine"]
     assert ce is not None and ce["engine"] == "copasi"
     assert ce["within_tolerance"] is True and ce["max_rel_diff"] < 1e-2
+
+
+def test_contract_failed_cross_engine_is_recorded_not_fatal():
+    # Regression: a failed isolated cross-engine run used to put its error string into
+    # `results` ("_cross_error"), which made verify()'s finiteness check raise ValueError.
+    # biogears is never applicable to an SBML model, so the real `_run_isolated`
+    # subprocess fails deterministically regardless of which engines are installed.
+    out = _simulate_subprocess(
+        'out = simulate(SBML, duration=120, interval=60, observables=["MAP","SVR"], cross_engine="biogears")')
+    assert out["obs"] == ["MAP", "SVR"]                      # results hold only time series
+    assert out["ran"] and out["finite"]
+    assert out["cross_engine"] is None                       # no agreement was measured
+    assert out["passed"] is False                            # requested-but-unverified != passed
+    assert len(out["notes"]) == 1
+    assert "biogears" in out["notes"][0] and "EngineNotApplicable" in out["notes"][0]
+
+
+def test_verify_cross_error_fails_and_is_noted():
+    ok = {"time": [0, 1], "MAP": [95.0, 96.0]}
+    req = SimulationRequest(observables=["MAP"], cross_engine="copasi")
+    rep = verify(ok, req, cross=None, cross_error="isolated copasi run failed")
+    assert rep.passed is False and rep.cross_engine is None
+    assert rep.notes == ["cross-engine check (copasi) could not run: isolated copasi run failed"]
+    json.dumps(rep.as_dict())
 
 
 def test_contract_composite_id_path():
