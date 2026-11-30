@@ -103,6 +103,14 @@ allow-direct-references = true
 [tool.hatch.build.targets.wheel]
 packages = ["viva_simulation_core"]
 
+[tool.uv.sources]
+# uv ignores these for transitive-only packages (the real pins are the overrides below).
+# They stay, one entry per line with `rev = "<sha>"`, because praenora-runtime-pyenv's
+# configuration reads them from this file (praenora_pyenv_check_sources). Keep each equal to
+# its override; tests/test_pins.py fails if they differ.
+viva-superpowers = { git = "https://github.com/vivarium-collective/viva-superpowers.git", rev = "a6379523c7e435affbe2f81fe698adaf5d781aac" }
+viva-workspace = { git = "https://github.com/vivarium-collective/viva-workspace.git", rev = "7ad2eb1a43bbb502158a69982c608f5aa66a1de6" }
+
 [tool.uv]
 # First-party engine + workbench deps are pinned as @<sha> direct git references
 # inline (base dependencies + the engine extras above) so a plain `pip install`

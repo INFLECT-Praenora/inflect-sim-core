@@ -223,7 +223,9 @@ extras (`viva-tellurium`, `viva-copasi`, `viva-biogears`, `viva-torch`,
 `pip install "...[engine]"` resolves them), and the transitive-only pins live in
 `[tool.uv] override-dependencies` (uv applies `[tool.uv.sources]` only to this
 project's own declared dependencies, so a source there cannot pin a transitive
-one). This is deliberate: a bare `branch = "main"` drifts — the
+one). `viva-superpowers` and `viva-workspace` also keep a `[tool.uv.sources]`
+entry at the same commit, because praenora-runtime-pyenv reads it from this file;
+bump both together. This is deliberate: a bare `branch = "main"` drifts — the
 lockfile pins one commit while `main` moves on, so a later `uv lock --upgrade`
 silently mixes incompatible versions. That is exactly what once broke the real
 engine (a stale `viva-biogears` against a newer `pybiogears`, producing silent
