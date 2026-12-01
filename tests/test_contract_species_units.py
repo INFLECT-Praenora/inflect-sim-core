@@ -98,9 +98,9 @@ def test_substance_only_species_is_reported_as_concentration(sbml, engine, mod):
     assert _run(sbml["hosu"], engine=engine, observables=["S1"])["results"]["S1"][0] == pytest.approx(5.0)
 
 
-# pysces is left out: its wrapper reports a species declared by initialAmount (which the
-# initial-assignment model becomes once parameters are baked into it) as an amount.
-@pytest.mark.parametrize("engine,mod", [ENGINES[0], ENGINES[1], ENGINES[3]])
+# Baking parameters into the SBML for pysces/amici writes these species as initialAmount;
+# viva-pysces converts that to the model's unit since vivarium-collective/viva-pysces#8.
+@pytest.mark.parametrize("engine,mod", ENGINES)
 @pytest.mark.parametrize("model,parameters,obs,expected", [
     ("ia_species", {"S1": 5}, "S1", 5 * math.exp(-0.05 * 10)),    # overriding an initially assigned species wins
     ("ia_species", {"p": 4}, "S1", 6 * math.exp(-0.05 * 10)),     # overrides don't flow through initial assignments

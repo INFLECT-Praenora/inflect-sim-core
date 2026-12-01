@@ -31,7 +31,7 @@ imports:
     description: "Tellurium / roadrunner engine — exact SBML (CVODE). Optional extra: tellurium."
   viva-pysces:
     source: "git+https://github.com/vivarium-collective/viva-pysces"
-    ref: "c8f5bab947c205225d84b956cc039c17f5ad18ef"
+    ref: "1080301577da58b859d738cff088f02248e37e67"
     mode: reference
     description: "PySCeS engine — ODE category. Optional extra: pysces."
   viva-amici:

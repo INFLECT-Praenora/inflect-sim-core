@@ -3677,7 +3677,7 @@ requires-dist = [
     { name = "viva-emitters" },
     { name = "viva-impulse", marker = "extra == 'impulse'", git = "https://github.com/vivarium-collective/viva-impulse?rev=dfc6c86d85d7aba746b256ad4296ef3f0005b972" },
     { name = "viva-julia-diffeqs", marker = "extra == 'julia'", git = "https://github.com/vivarium-collective/viva-julia-diffeqs?rev=1d016ce705fc4a76760904eeac3096f1d5da273e" },
-    { name = "viva-pysces", marker = "extra == 'pysces'", git = "https://github.com/vivarium-collective/viva-pysces?rev=c8f5bab947c205225d84b956cc039c17f5ad18ef" },
+    { name = "viva-pysces", marker = "extra == 'pysces'", git = "https://github.com/vivarium-collective/viva-pysces?rev=1080301577da58b859d738cff088f02248e37e67" },
     { name = "viva-tellurium", marker = "extra == 'tellurium'", git = "https://github.com/vivarium-collective/viva-tellurium?rev=7490aa2d6973f130553882bc06c338264a4c89bd" },
     { name = "viva-torch", marker = "extra == 'surrogate'", git = "https://github.com/vivarium-collective/viva-torch?rev=bf1ebcca8bfa9f83b8d79ae0b4438a75376b59b5" },
     { name = "vivarium-workbench", git = "https://github.com/vivarium-collective/vivarium-workbench.git?rev=cd6258699f61674021b24a15e7d93cea4c5c5d0a" },
@@ -4320,7 +4320,7 @@ dependencies = [
 [[package]]
 name = "viva-pysces"
 version = "0.1.0"
-source = { git = "https://github.com/vivarium-collective/viva-pysces?rev=c8f5bab947c205225d84b956cc039c17f5ad18ef#c8f5bab947c205225d84b956cc039c17f5ad18ef" }
+source = { git = "https://github.com/vivarium-collective/viva-pysces?rev=1080301577da58b859d738cff088f02248e37e67#1080301577da58b859d738cff088f02248e37e67" }
 dependencies = [
     { name = "engine-core" },
     { name = "process-bigraph" },
