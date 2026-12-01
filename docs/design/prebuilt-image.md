@@ -10,7 +10,8 @@ That base image is built, released and registered (below). This note covers only
 Run a simulation-core composite on compose-api (`compose-api run doc.pbg --simulator <env>`), as the first proof that
 the ARPA-H deliverable runs there. BioGears itself now runs on compose-api: its prebuilt environment `viva-biogears`
 was added in compose-api 0.7.105 and given a compliance case from cluster runs in 0.7.106, and its version 2 (the
-viva-biogears 0.1.1 image) is the default. A simulation-core composite still cannot run: `viva_simulation_core` is in
+viva-biogears 0.1.1 image) is the default. viva-biogears 0.1.2 is released (1 Dec 2026) and its image is built, but
+it is not registered on compose-api yet. A simulation-core composite still cannot run: `viva_simulation_core` is in
 no environment, a document cannot mix one entry's classes with another's (0.7.105's note), and this repo's
 `Dockerfile`/`Singularity.def` serve the workbench rather than compose-api's runner command line
 (`run <doc> -o <dir> -n <t>`). So this repo needs its own image.
@@ -24,20 +25,24 @@ FROM ghcr.io/vivarium-collective/viva-biogears-compose@sha256:<digest>   # BioGe
 # + inflect-sim-core (viva_simulation_core) and the engines its pinned extras need
 ```
 
-Today's base is viva-biogears 0.1.1 (commit `1a412b3`), digest
-`sha256:c1e88cda89a5e22bc1c790849a3c079bbe17e729382b8e0a8497409fa5397bdd`, which is compose-api's `viva-biogears`
-version 2.
+The base is viva-biogears 0.1.2 (commit `f114631`), digest
+`sha256:f7049f65149be47422e8dc1a7530f11673da197bf04be984af07412039672cf4` (tag `sha-f114631`). It is not yet
+registered on compose-api, whose `viva-biogears` default is still version 2 (0.1.1, `c1e88cda…`). 0.1.2 changes
+only the simulator code and tests (saved states and timed actions compare BioGears' time in steps); its image
+build, core pins and pybiogears pin are the same as 0.1.1's.
 
 - **Pin coupling.** `pyproject.toml` pins `viva-biogears` at `8d02019...` in the `biogears` extra, and the README
   warns that a `viva-biogears` that does not match `pybiogears` returns silent all-NaN physiology. So the base image
   digest must be the one built from the viva-biogears commit this repo pins. The base image records its commits as
   labels: `org.opencontainers.image.revision` (viva-biogears) and `io.github.vivarium-collective.pybiogears`
-  (pybiogears, the `engine` extra's pin in viva-biogears 0.1.1; pybiogears is not in this repo's `uv.lock`).
-  CI asserts that the revision label equals the `viva-biogears` commit resolved from `uv.lock`, and fails otherwise.
-  The current pin `8d02019` is 28 commits behind 0.1.1 and matches no published base image, so the layer starts by
-  bumping it to `1a412b3` (a change of its own, with this repo's tests). That bump is more than a rev change:
-  0.1.1 requires `bigraph-schema>=1.8.3,<1.8.4`, while this repo's `uv.lock` resolves 1.8.4, so the relock
-  downgrades it.
+  (pybiogears, the `engine` extra's pin in viva-biogears 0.1.2, `01db2efc`; pybiogears is not in this repo's
+  `uv.lock`). This repo now records the pair in `pyproject.toml`'s `[tool.simulation-core.biogears]`
+  (`viva_biogears_commit`, which CI holds equal to the `biogears` extra pin, and `pybiogears_commit`; #40). The image
+  CI asserts that the base image's revision label equals that `viva_biogears_commit`, and fails otherwise.
+  The current pin `8d02019` is 29 commits behind 0.1.2 and matches no published base image, so the layer starts by
+  bumping it to `f114631` (a change of its own, with this repo's tests; prepared, not yet opened). That bump is
+  more than a rev change: 0.1.2 requires `bigraph-schema>=1.8.3,<1.8.4`, while this repo's `uv.lock` resolves
+  1.8.4, so the relock downgrades it.
 - **Install** this package into the base image's venv with `uv pip install` at the pinned commit; do not `uv sync`
   the `dev`/`serve` extras. `vivarium-workbench` is a base dependency of this repo, so it is still installed; the
   image must not import `vivarium_workbench`, as in viva-pde-particle's image. The base
@@ -90,13 +95,13 @@ What they share is the BioGears pin coupling: viva-biogears and pybiogears must 
 (pyenv's [`docs/upstreams.md`](https://github.com/INFLECT-Praenora/praenora-runtime-pyenv/blob/main/docs/upstreams.md#biogears)
 says the same). pyenv has no viva-biogears pin of its own: its `uv.lock` takes viva-biogears from this repo's
 `biogears` extra (today `8d02019`, 0.1.0), and it builds pybiogears from its own submodule at `01db2ef`, the commit
-viva-biogears 0.1.1 (`1a412b3`) pins in its `engine` extra. So the bump this layer starts with (`8d02019` to
-`1a412b3`) also moves pyenv's viva-biogears and keeps its pair matched, as long as this repo pins plain
+viva-biogears 0.1.2 (`f114631`), like 0.1.1, pins in its `engine` extra. So the bump this layer starts with (`8d02019`
+to `f114631`) also moves pyenv's viva-biogears and keeps its pair matched, as long as this repo pins plain
 `viva-biogears` (not `viva-biogears[engine]`, which would add a second pybiogears source). When pyenv moves its
 submodule to a commit that includes the bump, its build stops (first `uv lock --check` at configuration, then the
 bundle step's `PRAENORA_PYENV_EXPECTED_VERSIONS`, which lists `viva-biogears=0.1.0`, in
 [`cmake/PraenoraPyenvVersions.cmake`](https://github.com/INFLECT-Praenora/praenora-runtime-pyenv/blob/main/cmake/PraenoraPyenvVersions.cmake))
-until its maintainers re-lock and record 0.1.1, as those checks are meant to.
+until its maintainers re-lock and record 0.1.2, as those checks are meant to.
 
 Whether this image should instead be built from the pyenv bundle is not decided here.
 
@@ -109,7 +114,7 @@ Whether this image should instead be built from the pyenv bundle is not decided 
 4. The existing `build-and-push.yml` is generated from viva-template and must not be edited by hand; the new
    workflow carries no template stamp, as viva-pde-particle's does.
 5. Does the runner work on the `process-bigraph` this repo requires (>= 1.11.2) after it replaces the base's 1.11.1,
-   and on the `bigraph-schema` the image ends up with (base 1.8.3; viva-biogears 0.1.1 caps it below 1.8.4), or
+   and on the `bigraph-schema` the image ends up with (base 1.8.3; viva-biogears 0.1.2 caps it below 1.8.4), or
    must this repo accept the base's versions in the image? (Answered by the contract test.) Partial evidence:
    praenora-runtime-pyenv's v0.1.0 bundles hold `process-bigraph` 1.11.2 with `bigraph-schema` 1.8.3 (with
    simulation-core `9a10a27` and viva-biogears 0.1.0), and its release build passed its checks, including a
