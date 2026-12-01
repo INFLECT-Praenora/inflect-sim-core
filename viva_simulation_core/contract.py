@@ -48,6 +48,16 @@ class SimulationRequest:
     # "watch": [species]}. When set, verify() grades THIS run against the card targets.
     card_validation: dict | None = None
 
+    def __post_init__(self):
+        # Reject a run that can't mean anything here, as a ValueError (a 422 from the runtime
+        # service), rather than letting it surface as a ZeroDivisionError/TypeError mid-run.
+        def positive(x):
+            return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and x > 0
+        if not positive(self.duration):
+            raise ValueError(f"duration must be a positive number, got {self.duration!r}")
+        if self.interval is not None and not positive(self.interval):
+            raise ValueError(f"interval must be a positive number, got {self.interval!r}")
+
 
 @dataclass
 class VerificationReport:
@@ -74,6 +84,11 @@ class SimulationResult:
     def as_dict(self) -> dict:
         d = {k: v for k, v in asdict(self).items()}
         return d
+
+
+class SimulationFailed(RuntimeError):
+    """The engine accepted the model but failed while running it (e.g. the integrator gave up).
+    A RuntimeError, so callers that caught the engine's own RuntimeError still do."""
 
 
 # -------------------------------------------------------------------- model intake
@@ -129,6 +144,15 @@ def _resolve_model(model: Any, req: SimulationRequest):
 
 # ------------------------------------------------------------------- engine runners
 
+def _rr_set_parameters(rr, parameters) -> None:
+    """Apply ``req.parameters`` to a RoadRunner model; an id it can't set is a ValueError."""
+    for k, v in (parameters or {}).items():
+        try:
+            rr.setValue(k, float(v))
+        except RuntimeError as e:   # unknown id, or one an assignment rule defines
+            raise ValueError(f"cannot set parameter {k!r}: {e}") from e
+
+
 def _run_sbml_tellurium(sbml: str, req: SimulationRequest):
     import roadrunner
     try:
@@ -138,9 +162,13 @@ def _run_sbml_tellurium(sbml: str, req: SimulationRequest):
     rr.getIntegrator().setValue("relative_tolerance", 1e-6)
     rr.getIntegrator().setValue("absolute_tolerance", 1e-10)
     rr.reset()
-    for k, v in (req.parameters or {}).items():
-        rr.setValue(k, float(v))
+    _rr_set_parameters(rr, req.parameters)
     obs = req.observables or []
+    for k in obs:   # an unknown id is the caller's mistake, not a failed run
+        try:
+            rr.getValue(k)
+        except RuntimeError as e:
+            raise ValueError(f"tellurium: the model has no {k!r} to report ({e})") from e
     sel = ["time"] + list(obs)
     n = max(2, int(round(req.duration / _sbml_interval(req))) + 1)
     t0 = time.perf_counter()
@@ -171,7 +199,10 @@ def _run_sbml_copasi(sbml: str, req: SimulationRequest):
     for pn, v in (("Relative Tolerance", 1e-6), ("Absolute Tolerance", 1e-10), ("Max Internal Steps", 1000000)):
         p = m.getParameter(pn);  p.setValue(float(v)) if p else None
     task.initializeRaw(COPASI.CCopasiTask.OUTPUT_UI)
-    t0 = time.perf_counter(); task.processRaw(True); wall = time.perf_counter() - t0
+    COPASI.CCopasiMessage.getAllMessageText()
+    t0 = time.perf_counter(); ok = task.processRaw(True); wall = time.perf_counter() - t0
+    if not ok:   # COPASI keeps the time series up to the failure; don't pass it off as a run
+        raise RuntimeError(f"COPASI time course failed: {COPASI.CCopasiMessage.getAllMessageText().strip()}")
     ts = task.getTimeSeries(); col = {ts.getTitle(i): i for i in range(ts.getNumVariables())}
     steps = ts.getRecordedSteps()
     results = {"time": [ts.getData(s, col.get("Time", 0)) for s in range(steps)]}
@@ -418,8 +449,7 @@ def _run_sbml_via_fullreport(sbml: str, engine: str, req: SimulationRequest):
         # bake overrides into the SBML initial values, as tellurium's rr.setValue does
         import roadrunner
         rr = roadrunner.RoadRunner(sbml)
-        for k, v in req.parameters.items():
-            rr.setValue(k, float(v))
+        _rr_set_parameters(rr, req.parameters)
         sbml = rr.getCurrentSBML()
     n = max(2, int(round(req.duration / _sbml_interval(req))) + 1)   # includes t=0
     # The pysces/amici wrappers take a model *file path*, not SBML text.
@@ -672,7 +702,13 @@ def simulate(model: Any, request: SimulationRequest | None = None, *,
                          "(and not together with an explicit request=)")
     req = request or SimulationRequest(**kwargs)
     kind, payload = _resolve_model(model, req)
-    results, wall = _run(kind, payload, req.engine, req)
+    try:
+        results, wall = _run(kind, payload, req.engine, req)
+    except (NotImplementedError, RecursionError):   # RuntimeError subclasses that mean a code defect
+        raise
+    except RuntimeError as e:   # an engine failing mid-run; bad input is a ValueError, raised earlier
+        what = "the composite" if kind == "composite" else req.engine
+        raise SimulationFailed(f"{what} failed while running the model: {e}") from e
 
     cross = cross_error = None
     if req.cross_engine and kind == "composite":

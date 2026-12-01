@@ -111,3 +111,40 @@ def test_slug_with_an_explicit_request_says_so():
         pytest.skip("inflect-models-db not installed")
     with pytest.raises(ValueError, match="resolves only without request="):
         simulate(slug, request=SimulationRequest())
+
+
+@pytest.mark.parametrize("engine,mod", [("tellurium", "roadrunner"), ("copasi", "COPASI"),
+                                        ("pysces", "viva_pysces"), ("amici", "viva_amici")])
+def test_engine_failing_mid_run_is_simulation_failed(engine, mod):
+    """The model is fine; the integrator gives up (S' = S^2 blows up at t = 1). COPASI used to
+    hand back the series up to the failure as a passing run."""
+    if importlib.util.find_spec(mod) is None:
+        pytest.skip(f"{mod} not installed")
+    kind, msg = _simulate_in_child("J0: -> S; S^2\nS = 1\n", model_format="antimony", engine=engine,
+                                   duration=10, interval=1, observables=["S"])
+    assert kind == "SimulationFailed" and f"{engine} failed while running the model" in msg, (kind, msg)
+
+
+@pytest.mark.parametrize("engine,mod,kw,needle", [
+    ("tellurium", "roadrunner", {"observables": ["bogus"]}, "has no 'bogus'"),
+    ("tellurium", "roadrunner", {"observables": ["S1"], "parameters": {"bogus": 1}}, "cannot set parameter 'bogus'"),
+    ("pysces", "viva_pysces", {"observables": ["S1"], "parameters": {"bogus": 1}}, "cannot set parameter 'bogus'"),
+])
+def test_bad_input_is_a_value_error_not_a_failed_run(engine, mod, kw, needle):
+    if importlib.util.find_spec(mod) is None:
+        pytest.skip(f"{mod} not installed")
+    kind, msg = _simulate_in_child(ANT, model_format="antimony", engine=engine, duration=10, interval=1, **kw)
+    assert kind == "ValueError" and needle in msg, (kind, msg)
+
+
+@pytest.mark.parametrize("field,value", [("duration", 0), ("duration", -2), ("duration", "10"),
+                                         ("duration", float("nan")), ("interval", 0), ("interval", True)])
+def test_request_rejects_a_meaningless_time_window(field, value):
+    from viva_simulation_core.contract import SimulationRequest
+    with pytest.raises(ValueError, match=f"{field} must be a positive number"):
+        SimulationRequest(**{field: value})
+
+
+def test_simulation_failed_is_still_a_runtime_error():
+    from viva_simulation_core import SimulationFailed
+    assert issubclass(SimulationFailed, RuntimeError)

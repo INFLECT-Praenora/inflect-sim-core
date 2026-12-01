@@ -66,6 +66,64 @@ def test_simulate_does_not_read_server_files(client, tmp_path):
     assert "does not read files" in r.json()["error"] and "sk-not-a-real-secret" not in r.text
 
 
+def _simulate_raising(exc):
+    def fake(*a, **k):
+        raise exc
+    return fake
+
+
+def test_simulate_engine_failing_mid_run_is_422(client, monkeypatch):
+    # The service's mapping is under test here; the real engine failure is covered in
+    # test_contract_bad_input.py::test_engine_failing_mid_run_is_simulation_failed.
+    from viva_simulation_core import contract
+    monkeypatch.setattr(contract, "simulate", _simulate_raising(
+        contract.SimulationFailed("tellurium failed while running the model: CVODE Error")))
+    r = client.post("/simulate", json={"model": _DECAY, "model_format": "antimony"})
+    assert r.status_code == 422, r.text
+    assert r.json() == {"error": "tellurium failed while running the model: CVODE Error",
+                        "kind": "SimulationFailed"}
+
+
+def test_simulate_unexpected_error_is_a_json_500_without_internals(client, monkeypatch):
+    from viva_simulation_core import contract
+    monkeypatch.setattr(contract, "simulate", _simulate_raising(ZeroDivisionError("/srv/secret/path")))
+    r = client.post("/simulate", json={"model": _DECAY, "model_format": "antimony"})
+    assert r.status_code == 500 and r.headers["content-type"] == "application/json"
+    assert r.json()["kind"] == "ZeroDivisionError" and "/srv/secret" not in r.text
+
+
+def test_simulate_non_finite_results_are_null_not_a_500(client, monkeypatch):
+    from viva_simulation_core import contract
+    nan = float("nan")
+    out = contract.SimulationResult(
+        results={"time": [0.0, 1.0], "S": [1.0, nan]}, engine="tellurium", wall_s=0.0,
+        verification=contract.VerificationReport(passed=False, ran=True, finite=False),
+        provenance={})
+    monkeypatch.setattr(contract, "simulate", lambda *a, **k: out)
+    r = client.post("/simulate", json={"model": _DECAY, "model_format": "antimony"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["results"]["S"] == [1.0, None] and body["verification"]["finite"] is False
+
+
+def test_simulate_bad_time_window_is_422(client):
+    r = client.post("/simulate", json={"model": _DECAY, "model_format": "antimony", "interval": 0})
+    assert r.status_code == 422 and "interval must be a positive number" in r.json()["error"], r.text
+
+
+def test_simulate_numpy_values_are_serialised(client, monkeypatch):
+    import numpy as np
+    from viva_simulation_core import contract
+    out = contract.SimulationResult(
+        results={"time": np.array([0.0, 1.0]), "S": [np.float32(1.5), np.int64(2)]}, engine="tellurium",
+        wall_s=np.float64(0.1), verification=contract.VerificationReport(passed=np.bool_(True), ran=True,
+                                                                          finite=True), provenance={})
+    monkeypatch.setattr(contract, "simulate", lambda *a, **k: out)
+    r = client.post("/simulate", json={"model": _DECAY, "model_format": "antimony"})
+    assert r.status_code == 200, r.text
+    assert r.json()["results"] == {"time": [0.0, 1.0], "S": [1.5, 2]} and r.json()["verification"]["passed"] is True
+
+
 def test_simulate_scenario_on_a_non_slug_is_422(client):
     r = client.post("/simulate", json={
         "model": _DECAY, "model_format": "antimony", "scenario": "aseptic-death", "observables": ["S1"],
