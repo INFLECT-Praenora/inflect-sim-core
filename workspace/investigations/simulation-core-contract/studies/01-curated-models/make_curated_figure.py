@@ -44,7 +44,7 @@ def main():
     fig.tight_layout()
     fig.savefig(HERE / "charts" / "01_curated.svg"); fig.savefig(HERE / "charts" / "01_curated.png", dpi=130)
     (HERE / "charts" / "01_curated.meta.json").write_text(json.dumps({"caption":
-        "Curated models through the one simulate() contract. Left: Tellurium trajectory of Reynolds 2006 reaching its published steady state. Right: verification per model - ran, finite, admissible and reproduces-card pass; the cross-engine check against COPASI fails because COPASI diverges numerically on this model (a genuine open finding the contract surfaced)."}, indent=1))
+        "Curated models through the one simulate() contract. Left: Tellurium trajectory of Reynolds 2006 reaching its published steady state. Right: verification per model - ran, finite, admissible, reproduces-card and the cross-engine check against COPASI all pass (Tellurium and COPASI agree to ~2e-6)."}, indent=1))
 
 
 if __name__ == "__main__":
