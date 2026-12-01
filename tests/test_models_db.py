@@ -8,6 +8,7 @@ The one end-to-end `simulate("<slug>")` run goes through a subprocess like the r
 of test_contract (roadrunner is a native extension).
 """
 import json
+import math
 import os
 import subprocess
 import sys
@@ -98,6 +99,14 @@ def test_apply_to_request_kwargs_fills_without_overriding(toy_db):
     assert kw["engine"] == "tellurium"
 
 
+def test_apply_to_request_kwargs_none_interval_takes_the_card_interval(toy_db):
+    # interval=None is SimulationRequest's default, so an explicit None (e.g. a JSON null
+    # from the runtime service) must take the card's interval, not the SBML fallback of 60.
+    from viva_simulation_core import models_db
+    _, kw = models_db.apply_to_request_kwargs("toy-decay", None, {"interval": None})
+    assert kw["interval"] == 1.0
+
+
 def test_resolve_unknown_slug_raises(toy_db):
     from viva_simulation_core import models_db
     with pytest.raises(LookupError):
@@ -149,3 +158,26 @@ def test_simulate_by_slug_runs_through_contract(tmp_path):
     # The toy card's 5 s window is still decaying (not converged), so the overall
     # `passed` is correctly False; the run itself is sound and the target check holds.
     assert out["ran"] and out["finite"] and out["card_checks_ok"]
+
+
+def test_curated_composite_interval_sets_its_step_and_grid(toy_db):
+    """A curated composite by its dotted id: the card generator's ``interval`` parameter
+    is the step, so interval=0.5 (finer than the card's 1.0) gives a 0.5 grid. Before
+    #39 the interval was ignored and the output stayed on the card's 1.0 grid.
+    Subprocess (roadrunner); INFLECT_MODELS_DB_ROOT comes from toy_db."""
+    pytest.importorskip("viva_tellurium")
+    code = textwrap.dedent("""
+        import json
+        from viva_simulation_core import simulate
+        r = simulate("inflect_models_db.bigraph.modelsdb_toy_decay", duration=5, interval=0.5,
+                     observables=["X"]).results
+        print("RESULT" + json.dumps(r))
+    """)
+    pp = os.pathsep.join([str(ROOT), os.environ.get("PYTHONPATH", "")]).rstrip(os.pathsep)
+    p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                       env={**os.environ, "PYTHONPATH": pp}, timeout=600)
+    assert p.returncode == 0, f"subprocess failed: {p.stderr[-800:]}"
+    line = next(ln for ln in p.stdout.splitlines() if ln.startswith("RESULT"))
+    r = json.loads(line[len("RESULT"):])
+    assert r["time"] == pytest.approx([0.5 * i for i in range(11)])
+    assert r["X"] == pytest.approx([math.exp(-t) for t in r["time"]], rel=1e-5)   # X' = -X, X(0) = 1

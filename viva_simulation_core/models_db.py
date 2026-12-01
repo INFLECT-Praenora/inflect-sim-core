@@ -144,7 +144,8 @@ def apply_to_request_kwargs(slug: str, scenario: str | None, kwargs: dict) -> tu
     out.setdefault("model_format", "antimony")
     out.setdefault("observables", list(spec["observables"]))
     out.setdefault("duration", float(spec["duration"]))
-    out.setdefault("interval", float(spec["interval"]))
+    if out.get("interval") is None:   # unset, or None (= the default): the card's interval
+        out["interval"] = float(spec["interval"])
     # Scenario initial conditions as parameter overrides; caller's own params win.
     params = {**spec["initials"], **(out.get("parameters") or {})}
     out["parameters"] = params

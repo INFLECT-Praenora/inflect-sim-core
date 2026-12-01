@@ -249,7 +249,9 @@ def runtime_cmd(
 def simulate_cmd(
     model: str = typer.Argument(..., help="SBML/Antimony file or a dotted composite id."),
     duration: float = typer.Option(3600.0, "--duration", help="Simulation duration (model time units)."),
-    interval: float = typer.Option(60.0, "--interval", help="Output interval."),
+    interval: float | None = typer.Option(
+        None, "--interval",
+        help="Output interval. Default: 60 for an SBML model; a composite's own step."),
     observables: str = typer.Option("", "--observables", help="Comma-separated observable ids to return."),
     engine: str = typer.Option("tellurium", "--engine", help="tellurium | copasi."),
     model_format: str = typer.Option("sbml", "--format", help="For a raw model file: sbml | antimony."),

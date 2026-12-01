@@ -17,6 +17,7 @@ cross-engine agreement — so every simulation carries its own evidence.
 """
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
@@ -31,7 +32,9 @@ import numpy as np
 class SimulationRequest:
     """What to run. ``observables`` are the model ids to return."""
     duration: float = 3600.0
-    interval: float = 60.0
+    # Output spacing. None (the default) = every 60 time units for an SBML model, and the
+    # composite's own step for a composite (see _run_composite).
+    interval: float | None = None
     observables: list[str] | None = None
     engine: str = "tellurium"
     model_format: str = "sbml"          # for a raw model string: 'sbml' | 'antimony'
@@ -74,6 +77,14 @@ class SimulationResult:
 
 # -------------------------------------------------------------------- model intake
 
+# Output spacing for an SBML model when the request sets none.
+_SBML_DEFAULT_INTERVAL = 60.0
+
+
+def _sbml_interval(req: SimulationRequest) -> float:
+    return _SBML_DEFAULT_INTERVAL if req.interval is None else req.interval
+
+
 # Default physical bounds for the shared sepsis observables (admissibility checks).
 _DEFAULT_BOUNDS = {
     "SBP": [0, 300], "DBP": [0, 300], "MAP": [0, 300], "HR": [0, 400], "CO": [0, 50],
@@ -112,7 +123,7 @@ def _run_sbml_tellurium(sbml: str, req: SimulationRequest):
         rr.setValue(k, float(v))
     obs = req.observables or []
     sel = ["time"] + list(obs)
-    n = max(2, int(round(req.duration / req.interval)) + 1)
+    n = max(2, int(round(req.duration / _sbml_interval(req))) + 1)
     t0 = time.perf_counter()
     arr = np.array(rr.simulate(0, req.duration, n, sel))
     wall = time.perf_counter() - t0
@@ -128,7 +139,7 @@ def _run_sbml_copasi(sbml: str, req: SimulationRequest):
     dm.importSBMLFromString(sbml)
     task = dm.getTask("Time-Course"); task.setMethodType(COPASI.CTaskEnum.Method_deterministic)
     prob = task.getProblem()
-    n = max(2, int(round(req.duration / req.interval)) + 1)
+    n = max(2, int(round(req.duration / _sbml_interval(req))) + 1)
     prob.setDuration(float(req.duration)); prob.setStepNumber(n - 1)
     prob.setTimeSeriesRequested(True); prob.setOutputStartTime(0.0); prob.setAutomaticStepSize(False)
     task.setScheduled(True); m = task.getMethod()
@@ -145,10 +156,140 @@ def _run_sbml_copasi(sbml: str, req: SimulationRequest):
     return results, wall
 
 
+# Generator parameters that set a composite's per-update step, by ecosystem convention:
+# the workspace composites declare ``interval_s``; the curated inflect-models-db
+# composites declare ``interval``. In a coupled composite it is also the coupling step.
+_STEP_PARAMS = ("interval_s", "interval")
+# A composite's default observables: the model's state vector and its parameters store.
+_DEFAULT_OBSERVABLE_STORES = ("species", "parameters")
+# Emitted values that are the time axis, never observables.
+_TIME_STORES = ("time", "global_time")
+# Tolerance (in units of one step / one output interval) for float step and grid checks.
+_GRID_TOL = 1e-6
+
+
+def _time_rounding_keeps(step: float) -> bool:
+    """Whether process-bigraph's time rounding leaves ``step`` unchanged. A Composite rounds
+    update times to its edge intervals' decimal precision, ``interval_time_precision``,
+    which it reads off ``str(step)`` (``'2.5e-05'`` -> 5 places -> 3e-05), and does not
+    round at all when that precision is 0."""
+    from process_bigraph import interval_time_precision
+    p = interval_time_precision(step)
+    return p == 0 or round(step, p) == step
+
+
+def _on_time_grid(step: float) -> bool:
+    """A short decimal step that process-bigraph's time rounding keeps exact, so every
+    update lands exactly on a multiple of the step."""
+    from process_bigraph import interval_time_precision
+    return interval_time_precision(step) <= 9 and _time_rounding_keeps(step)
+
+
+def _model_step(interval: float, default: float) -> float:
+    """The largest step no coarser than ``default`` that divides ``interval`` evenly.
+
+    When the step has to divide ``interval`` unevenly, it is the largest such step on
+    process-bigraph's decimal time grid (25 over a default of 10 -> 6.25, not 8.333...),
+    which keeps every update time an exact multiple of the interval. Raises ValueError
+    when process-bigraph's time rounding would change the step (e.g. ``2.5e-05``, which
+    it rounds to ``3e-05``).
+    """
+    k = interval / default
+    if k <= 1 + _GRID_TOL:
+        step = interval
+    elif abs(k - round(k)) <= _GRID_TOL:
+        step = default
+    else:
+        n = math.ceil(k)
+        step = next((interval / m for m in range(n, min(10 * n, n + 1000) + 1)
+                     if _on_time_grid(interval / m)), interval / n)
+    if not _time_rounding_keeps(step):
+        raise ValueError(f"interval {interval!r} needs a step of {step!r}, which process-bigraph's "
+                         f"decimal time grid cannot represent exactly")
+    return step
+
+
+def _vector_ids(comp, emitter_path: tuple) -> dict[str, dict[str, int]]:
+    """Emitter row key -> {element id: index}, for each emitted array store that a process
+    names: viva-tellurium's bulk ``species`` port, ordered by ``get_species_ids()``."""
+    from bigraph_schema import resolve_path
+
+    def store(edge_path, wire):
+        wire = [wire] if isinstance(wire, str) else wire
+        return resolve_path(edge_path[:-1] + tuple(wire)) if isinstance(wire, (list, tuple)) else None
+
+    ids_at = {}
+    for path, edge in comp.edge_paths.items():
+        get_ids = getattr(edge.get("instance"), "get_species_ids", None)
+        target = store(path, (edge.get("outputs") or {}).get("species"))
+        if callable(get_ids) and target is not None:
+            ids_at[target] = {sid: i for i, sid in enumerate(get_ids())}
+    wires = (comp.edge_paths.get(emitter_path) or {}).get("inputs") or {}
+    return {key: ids_at[s] for key, wire in wires.items()
+            if (s := store(emitter_path, wire)) is not None and s in ids_at}
+
+
+def _names_in(store: str, value, vector_ids: dict):
+    """The names one emitted store carries: a map's keys, a named array's element ids,
+    or, for any other value, the store's own name."""
+    if isinstance(value, dict):
+        return value
+    ids = vector_ids.get(store)
+    return ids if ids is not None else (store,)
+
+
+def _value_of(row: dict, store: str, name: str, vector_ids: dict) -> float | None:
+    """The number ``name`` holds in ``row``'s ``store``, or None if it holds none there."""
+    value = row.get(store)
+    ids = vector_ids.get(store)
+    if isinstance(value, dict):
+        x = value.get(name)
+    elif ids is not None:
+        ok = isinstance(value, (list, tuple, np.ndarray)) and len(value) == len(ids) and name in ids
+        x = value[ids[name]] if ok else None
+    else:
+        x = value if name == store else None
+    return float(x) if isinstance(x, (int, float, np.number)) and not isinstance(x, bool) else None
+
+
+def _row_time(row: dict) -> float:
+    return row.get("global_time", row.get("time", 0.0))
+
+
 def _run_composite(cid: str, req: SimulationRequest):
+    """Run a registered composite for ``req.duration`` and read its emitted rows.
+
+    ``cid`` is the composite's registered dotted id. A curated inflect-models-db model is
+    reachable as a composite only by ``inflect_models_db.bigraph.modelsdb_<slug>``, not a
+    bare ``modelsdb_<slug>`` (or by its slug, which simulate() runs as SBML).
+
+    The step is the generator's ``interval_s`` / ``interval`` parameter (``_STEP_PARAMS``).
+    In a coupled composite it is also the coupling step, so it changes the result, and
+    it is never coarsened past the generator's declared default. The composite runs for
+    ``req.duration`` in one ``run()`` call and emits a row at each of its own updates:
+
+    - ``req.interval`` None: nothing is passed in; the composite runs at its own step and
+      every emitted row is returned.
+    - ``req.interval`` set: the step becomes the largest one no coarser than the default
+      that divides ``req.interval`` evenly (``req.interval`` itself when finer than the
+      default; see ``_model_step``), and only rows on the ``req.interval`` grid (from the
+      composite's start time, up to ``req.duration``) are returned. A step the caller put
+      in ``req.parameters`` wins, and must be a positive step that divides
+      ``req.interval`` on process-bigraph's time grid (else ValueError); the output grid
+      still follows ``req.interval``. A composite with no step parameter keeps its own
+      step, so only the grid times that land on its updates are returned.
+
+    Observables resolve from any store in the emitted rows: a top-level value, a key of a
+    map store such as ``parameters``, or a named element of the ``species`` array. With
+    none requested, every name in the ``species`` and ``parameters`` stores is returned.
+    ValueError is raised for an observable that is the time axis, is in no row, is in
+    more than one store, or holds no number, and for one missing from a row after it
+    first appears; only leading rows from before every observable appears are dropped.
+    """
+    from difflib import get_close_matches
     from process_bigraph import Composite, gather_emitter_results
     from process_bigraph.emitter import RAMEmitter
-    from process_bigraph.composite_spec import discover_specs, get as get_spec
+    from process_bigraph.composite_spec import get as get_spec
     import importlib
     from .core import build_core
     core = build_core(); core.register_link("ram-emitter", RAMEmitter)
@@ -157,21 +298,81 @@ def _run_composite(cid: str, req: SimulationRequest):
         importlib.import_module(cid.rsplit(".", 1)[0]); spec = get_spec(cid)
     if spec is None:
         raise ValueError(f"composite not found: {cid}")
+    if req.interval is not None and not req.interval > 0:
+        raise ValueError(f"interval must be positive, got {req.interval!r}")
+    for k in req.observables or ():
+        if k in _TIME_STORES:
+            raise ValueError(f"{k!r} is the time axis (results['time']), not an observable")
+    params = dict(req.parameters or {})
+    knob = next((p for p in _STEP_PARAMS if p in spec.parameters), None)
+    default = spec.parameters[knob].get("default") if knob else None
+    if not (isinstance(default, (int, float)) and not isinstance(default, bool) and default > 0):
+        knob = None   # no declared positive default step: leave the step alone
+    if knob and req.interval is not None:
+        if knob in params:   # the caller's step wins, but must land on the output grid
+            step = float(params[knob])
+            g = req.interval / step if step > 0 else 0.5
+            if abs(g - round(g)) > _GRID_TOL or not _time_rounding_keeps(step):
+                raise ValueError(f"{knob}={params[knob]!r} is not a positive step that divides "
+                                 f"interval={req.interval!r} on process-bigraph's time grid, so "
+                                 f"composite {cid!r} would have no updates on that output grid")
+        else:
+            params[knob] = _model_step(req.interval, float(default))
     # to_document(emit=True) carries the generator's emitter; to_composite() drops it.
-    doc = spec.to_document(req.parameters or {}, core=core)
+    doc = spec.to_document(params, core=core)
     doc = doc.get("state", doc)
     comp = Composite({"state": doc}, core=core)
-    n = max(1, int(round(req.duration / req.interval)))
+    # One run() over the whole duration: the composite steps itself, and the output is
+    # thinned to the grid below (rows exist only at its own updates).
+    start = comp.state.get("global_time", 0.0)   # the output grid's origin
     t0 = time.perf_counter()
-    for _ in range(n):
-        comp.run(req.interval)
+    comp.run(req.duration)
     wall = time.perf_counter() - t0
     er = gather_emitter_results(comp)
-    rows = er.get(("emitter",)) or (next(iter(er.values())) if er else [])
-    params = next((r.get("parameters") for r in reversed(rows) if r.get("parameters")), {})
-    results = {"time": [r.get("global_time", r.get("time", 0.0)) for r in rows if r.get("parameters")]}
-    for k in (req.observables or list(params.keys())):
-        results[k] = [r["parameters"][k] for r in rows if r.get("parameters") and k in r["parameters"]]
+    epath = ("emitter",) if ("emitter",) in er else next(iter(er), None)
+    rows = er.get(epath) or []
+    if req.interval is not None:
+        rows = [r for r in rows if abs((g := (_row_time(r) - start) / req.interval) - round(g)) <= _GRID_TOL]
+    vector_ids = _vector_ids(comp, epath) if rows else {}
+    # Index names per store once (ordered unions), then build only the requested columns.
+    names_by_store: dict[str, dict] = {}
+    for row in rows:
+        for store, value in row.items():
+            names_by_store.setdefault(store, {}).update(dict.fromkeys(_names_in(store, value, vector_ids)))
+    where: dict[str, list[str]] = {}
+    for store, names in names_by_store.items():
+        for name in names:
+            where.setdefault(name, []).append(store)
+    source = {}   # observable -> the one store it is read from
+    if req.observables:
+        known = sorted(k for k in where if k not in _TIME_STORES)
+        for k in req.observables:
+            stores = where.get(k)
+            if not stores:
+                msg = (f"observable {k!r} not in composite {cid!r} outputs ({len(known)} names; "
+                       f"closest: {get_close_matches(k, known, n=5)})")
+                raise ValueError(msg + (f": {known}" if len(known) < 50 else ""))
+            if len(stores) > 1:
+                raise ValueError(f"observable {k!r} is ambiguous in composite {cid!r}: "
+                                 f"found in stores {sorted(stores)}")
+            source[k] = stores[0]
+    else:
+        for s in _DEFAULT_OBSERVABLE_STORES:
+            for k in names_by_store.get(s, {}):
+                source.setdefault(k, s)
+    cols = {k: [_value_of(r, s, k, vector_ids) for r in rows] for k, s in source.items()}
+    have = [all(col[i] is not None for col in cols.values()) for i in range(len(rows))]
+    first = have.index(True) if True in have else len(rows)
+    for k, col in cols.items():
+        if rows and all(x is None for x in col):
+            raise ValueError(f"observable {k!r} in composite {cid!r} store {source[k]!r} "
+                             f"holds no number")
+        gap = next((i for i in range(first, len(rows)) if col[i] is None), None)
+        if gap is not None:
+            raise ValueError(f"observable {k!r} in composite {cid!r} is missing from the row "
+                             f"at t={_row_time(rows[gap])} after it first appears")
+    results = {"time": [_row_time(r) for r in rows[first:]]}
+    results.update({k: col[first:] for k, col in cols.items()})
     return results, wall
 
 
@@ -195,7 +396,7 @@ def _run_sbml_via_fullreport(sbml: str, engine: str, req: SimulationRequest):
         for k, v in req.parameters.items():
             rr.setValue(k, float(v))
         sbml = rr.getCurrentSBML()
-    n = max(2, int(round(req.duration / req.interval)) + 1)   # includes t=0
+    n = max(2, int(round(req.duration / _sbml_interval(req))) + 1)   # includes t=0
     # The pysces/amici wrappers take a model *file path*, not SBML text.
     with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False, encoding="utf-8") as f:
         f.write(sbml)
@@ -460,8 +661,10 @@ def simulate(model: Any, request: SimulationRequest | None = None, *,
         except Exception as e:  # never fatal; recorded in the verification, not the results
             cross_error = str(e)
     report = verify(results, req, cross, cross_error)
+    # The interval used: an SBML run always has one; a composite's None = its own step.
+    interval = req.interval if kind == "composite" else _sbml_interval(req)
     provenance = {"model_kind": kind, "engine": req.engine, "cross_engine": req.cross_engine,
-                  "duration": req.duration, "interval": req.interval,
+                  "duration": req.duration, "interval": interval,
                   "observables": req.observables, "parameters": req.parameters}
     return SimulationResult(results=results, engine=req.engine, wall_s=wall,
                             verification=report, provenance=provenance)

@@ -3,7 +3,7 @@
   {
    "label": "SBML file \u2192 Tellurium",
    "engine": "tellurium",
-   "wall_s": 16.350352542009205,
+   "wall_s": 29.769127165985992,
    "n_points": 11,
    "results_end": {
     "MAP": 95.49762203254325,
@@ -21,7 +21,8 @@
      "PB": true,
      "TI": true
     },
-    "cross_engine": null
+    "cross_engine": null,
+    "notes": []
    },
    "provenance": {
     "model_kind": "sbml",
@@ -42,7 +43,7 @@
   {
    "label": "same model + cross-engine verification (COPASI)",
    "engine": "tellurium",
-   "wall_s": 15.11176725011319,
+   "wall_s": 26.98663816699991,
    "n_points": 11,
    "results_end": {
     "MAP": 95.49762203254325,
@@ -63,8 +64,15 @@
     "cross_engine": {
      "engine": "copasi",
      "max_rel_diff": 0.00017255402881103402,
-     "within_tolerance": true
-    }
+     "within_tolerance": true,
+     "compared": [
+      "MAP",
+      "SVR",
+      "PB",
+      "TI"
+     ]
+    },
+    "notes": []
    },
    "provenance": {
     "model_kind": "sbml",
@@ -151,7 +159,7 @@
   {
    "label": "SBML file \u2192 COPASI engine",
    "engine": "copasi",
-   "wall_s": 67.49028879217803,
+   "wall_s": 67.37058625000645,
    "n_points": 11,
    "results_end": {
     "MAP": 95.49561870573,
@@ -169,7 +177,8 @@
      "PB": true,
      "TI": true
     },
-    "cross_engine": null
+    "cross_engine": null,
+    "notes": []
    },
    "provenance": {
     "model_kind": "sbml",
@@ -190,8 +199,8 @@
   {
    "label": "registered composite id (severity 1)",
    "engine": "tellurium",
-   "wall_s": 11.643212624825537,
-   "n_points": 40,
+   "wall_s": 16.45235724997474,
+   "n_points": 11,
    "results_end": {
     "MAP": 95.48989273611964,
     "SVR": 0.9286745354630231,
@@ -206,7 +215,8 @@
      "SVR": true,
      "TI": true
     },
-    "cross_engine": null
+    "cross_engine": null,
+    "notes": []
    },
    "provenance": {
     "model_kind": "composite",
