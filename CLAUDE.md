@@ -45,8 +45,8 @@ skips without `viva_impulse`).
 out, carrying results plus a `VerificationReport` (ran / finite / admissible / optional cross-engine agreement /
 optional curated-card reproduction). How `model` is read:
 - A **curated `inflect-models-db` slug** is resolved in `simulate()` itself, and only when no `request=` is
-  passed (the card supplies model, observables, time window; `scenario=` picks initial conditions). With an
-  explicit `SimulationRequest` the slug is treated as SBML text and fails, so `viva-sim simulate <slug>`
+  passed (the card supplies model, observables, time window; `scenario=` picks initial conditions, and is a `ValueError` for anything but a slug). With an
+  explicit `SimulationRequest` a slug raises a `ValueError` saying so, so `viva-sim simulate <slug>`
   (which always builds a request) does not work for slugs.
 - `_resolve_model` then treats any dotted id as a **registered composite** (built against `build_core()` and
   stepped) and everything else as **SBML/Antimony** text or a file. Antimony is converted with tellurium even
@@ -103,8 +103,10 @@ read their SBML from `workspace/investigations/biogears-sbml-sepsis/sources/`.
 `serve` extra) is `simulate()` over HTTP for a host runtime such as Praenora: `GET /health` (available engines
 and those applicable to SBML), `GET /catalog`, `POST /simulate` (body: `model`, `scenario`, and
 `SimulationRequest` fields passed as keyword arguments, so curated slugs resolve; unknown keys are dropped). An
-engine the model can't use, a missing composite id or a bad slug scenario is a 422 carrying `simulate()`'s
-message, but a model text the engine can't open or a run-time engine error (`RuntimeError`) is still a 500. The
+engine the model can't use, a model it can't read (not SBML, invalid Antimony, or SBML that tellurium or COPASI
+can't load), a missing composite id or a scenario on anything but a curated slug is a 422 carrying `simulate()`'s
+`ValueError`; an engine failing mid-run (`RuntimeError`), and SBML that pysces or amici can't load, can
+still be a 500. The service refuses a `model` that is a path on the server (422), so it never reads files. The
 primary engine runs inside the server process (only `cross_engine` gets a subprocess), so one server that serves
 tellurium and then COPASI holds both libSBML copies, the case the isolation above exists for. `/simulate` runs
 synchronously, so a run blocks every other request. A proposal-stage scaffold with no auth, worker pool or

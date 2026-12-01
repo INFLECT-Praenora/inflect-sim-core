@@ -52,6 +52,28 @@ def test_simulate_model_bound_engine_is_422_not_500(client):
     assert "biogears" in r.json()["error"].lower()
 
 
+def test_simulate_unreadable_model_is_422_not_500(client):
+    r = client.post("/simulate", json={"model": "notamodel", "observables": ["S"]})
+    assert r.status_code == 422, r.text
+    assert "is not SBML text" in r.json()["error"]
+
+
+def test_simulate_does_not_read_server_files(client, tmp_path):
+    f = tmp_path / "settings.env"
+    f.write_text("API_KEY=sk-not-a-real-secret\n")
+    r = client.post("/simulate", json={"model": str(f), "observables": ["S"]})
+    assert r.status_code == 422, r.text
+    assert "does not read files" in r.json()["error"] and "sk-not-a-real-secret" not in r.text
+
+
+def test_simulate_scenario_on_a_non_slug_is_422(client):
+    r = client.post("/simulate", json={
+        "model": _DECAY, "model_format": "antimony", "scenario": "aseptic-death", "observables": ["S1"],
+    })
+    assert r.status_code == 422, r.text
+    assert "curated-model slug" in r.json()["error"]
+
+
 @pytest.mark.slow  # loads roadrunner in-process; keep it out of the fast suite so it
                    # can't co-load with COPASI and corrupt a later in-process engine test
 @pytest.mark.skipif(not _HAS_ROADRUNNER, reason="roadrunner not installed")
