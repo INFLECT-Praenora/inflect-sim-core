@@ -20,7 +20,7 @@ bash scripts/serve.sh                           # vivarium-workbench dashboard
 ```
 
 CLI (`viva_simulation_core/cli/__main__.py`), each a separate subcommand of `uv run viva-sim`: `simulate`
-(the contract), `list`, `call`, `workflow`, `serve`, `run`.
+(the contract), `list`, `call`, `workflow`, `serve`, `runtime` (the module runtime service, below), `run`.
 
 **Triage a red fast run before calling it a regression.** Several fast tests fail rather than skip when an
 engine is missing, and they also fail when the venv has drifted from `uv.lock` (a stale `viva-tellurium`
@@ -99,6 +99,18 @@ read their SBML from `workspace/investigations/biogears-sbml-sepsis/sources/`.
 `api/workflow.py` + `serving.py`) is re-exported for backward compatibility only; new run paths go through
 `simulate()`.
 
+**The module runtime service** (`runtime_service.runtime_app()`, launched by `viva-sim runtime`; needs the
+`serve` extra) is `simulate()` over HTTP for a host runtime such as Praenora: `GET /health` (available engines
+and those applicable to SBML), `GET /catalog`, `POST /simulate` (body: `model`, `scenario`, and
+`SimulationRequest` fields passed as keyword arguments, so curated slugs resolve; unknown keys are dropped). An
+engine the model can't use, a missing composite id or a bad slug scenario is a 422 carrying `simulate()`'s
+message, but a model text the engine can't open or a run-time engine error (`RuntimeError`) is still a 500. The
+primary engine runs inside the server process (only `cross_engine` gets a subprocess), so one server that serves
+tellurium and then COPASI holds both libSBML copies, the case the isolation above exists for. `/simulate` runs
+synchronously, so a run blocks every other request. A proposal-stage scaffold with no auth, worker pool or
+persistence: `docs/design/module-runtime-service.md`. Tests: `tests/test_runtime_service.py` (a successful
+`/simulate` is `slow`, so CI never runs one).
+
 **Research content** lives under `workspace/`. Studies are nested inside investigations:
 `workspace/investigations/<slug>/investigation.yaml` and `studies/<NN-slug>/study.yaml` (with `charts/`,
 `runs.db`, run scripts); many shared run/figure scripts sit at the investigation level (e.g.
@@ -115,12 +127,23 @@ hand.
   engine extras), forced graph-wide by `[tool.uv] override-dependencies`, and mirrored as `ref:` in
   `workspace.yaml` `imports:` (keep those refs equal to pyproject's). Check `uv.lock` itself after relocking:
   a `branch=`/`rev=main` source there means a pin did not take effect. A branch pin crashes the publish runner
-  (AmbiguousAuthority); a viva-biogears that does not match the natively built
-  `pybiogears` (not pinned in this repo; see README) returns silent all-NaN physiology. Upgrade: bump the rev,
-  `uv lock`, run the BioGears smoke test in `README.md`.
+  (AmbiguousAuthority). Upgrade: bump the rev, `uv lock`, check the lock (viva-biogears: see the next item).
+- **BioGears pairing** (`[tool.simulation-core.biogears]` in `pyproject.toml`): the record of the engine's two
+  halves that downstream builders (praenora-runtime-pyenv, the planned compose-api image) are meant to read;
+  neither reads it yet. `viva_biogears_commit` must equal the `biogears` extra's sha; `pybiogears_commit` (a full
+  sha) is the natively built `pybiogears` that viva-biogears pairs with, which is not in `uv.lock`. A mismatched
+  pair returns silent all-NaN physiology, no exception. `scripts/check-biogears-pairing.py` (run in CI by
+  `tests/test_biogears_pairing.py`) checks only the equality and the full-sha form, not that the pair is right.
+  To move viva-biogears: change the extra's sha, `viva_biogears_commit` and the `workspace.yaml` ref together
+  (`tests/test_pins.py` fails if the ref differs); set `pybiogears_commit` to the pybiogears commit the new
+  viva-biogears pins in its `engine` extra (viva-biogears 0.1.1 and later have one; 0.1.0, `8d02019`, has none,
+  so today's pair is recorded rather than derivable); keep the extra plain `viva-biogears`, never
+  `viva-biogears[engine]` (that adds a second pybiogears source); `uv lock`; rebuild pybiogears at that commit
+  and run the BioGears smoke test (both in `README.md`). A move also stops praenora-runtime-pyenv's build until
+  it re-locks, and 0.1.2 caps `bigraph-schema` below 1.8.4: see `docs/design/prebuilt-image.md`.
 - **Engine extras ↔ `workspace.yaml` imports** (`tests/test_engine_imports_declared.py`): every `viva-*` extra
   must be declared in `imports:` with `mode: reference`. The test ignores non-`viva-*` packages
-  (inflect-models-db) and does not compare refs.
+  (inflect-models-db) and does not compare refs; `tests/test_pins.py` does.
 - **`tests/test_docs_no_dead_refs.py`** fails if `README.md` or top-level `docs/*.md` mention the deleted
   digital-twin service or old surrogate modules, if `docs/api.md` / `docs/workflow-api.md` reappear, or if
   README stops naming `viva-sim`, `serve`, `sweep`, `Nextflow`, `connect`, `catalog`. `docs/superpowers/` specs for that service are historical.
