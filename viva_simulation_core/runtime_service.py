@@ -17,9 +17,10 @@ wiring a bespoke python service per module. One ASGI app:
      "duration": 7200, "interval": 60, "observables": ["MAP", "SVR"],
      "parameters": {...}, "scenario": "aseptic-death", "model_format": "antimony"}
 
-An engine the model cannot use is a 422 with the actionable message
-(``EngineNotApplicable`` / ``EngineNotInstalled``), never a 500 — the host sees
-``simulate()``'s own error contract. Deliberately minimal: no worker pool, auth,
+An engine the model cannot use (``EngineNotApplicable`` / ``EngineNotInstalled``),
+a model simulate() cannot read, or a scenario on a non-slug is a 422 with the
+actionable message — the host sees ``simulate()``'s own error contract. An engine
+failing mid-run is still a 500. Deliberately minimal: no worker pool, auth,
 TTL, or persistence — the capability + contract, for the host runtime to wrap.
 """
 from __future__ import annotations
@@ -68,7 +69,7 @@ def runtime_app() -> Any:
         return JSONResponse({"modules": [_to_jsonable(m) for m in catalog()]})
 
     async def _simulate(request):
-        from .contract import simulate, SimulationRequest
+        from .contract import simulate, SimulationRequest, _looks_like_path
         from .engines import EngineUnavailable
         try:
             body = await request.json()
@@ -78,6 +79,11 @@ def runtime_app() -> Any:
             return JSONResponse({"error": "body needs a 'model' field"}, status_code=400)
 
         model = body["model"]
+        if _looks_like_path(model):
+            # simulate() reads a model from a local path; over HTTP that would expose the server's files.
+            return JSONResponse({"error": "model must be inline SBML/Antimony text, a registered composite id "
+                                          "or a curated-model slug; the service does not read files",
+                                 "kind": "ValueError"}, status_code=422)
         scenario = body.get("scenario")
         kwargs = {k: body[k] for k in _REQUEST_FIELDS if k in body}
         try:

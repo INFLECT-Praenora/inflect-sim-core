@@ -18,6 +18,7 @@ cross-engine agreement — so every simulation carries its own evidence.
 from __future__ import annotations
 
 import math
+import re
 import time
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
@@ -93,6 +94,10 @@ _DEFAULT_BOUNDS = {
 }
 
 
+# The SBML root element, with or without a namespace prefix (`<sbml` or e.g. `<ns0:sbml`).
+_SBML_ROOT = re.compile(r"<(?:[A-Za-z_][\w.-]*:)?sbml\b")
+
+
 def _looks_like_path(model: Any) -> bool:
     return isinstance(model, (str, Path)) and len(str(model)) < 400 and Path(str(model)).exists()
 
@@ -104,10 +109,21 @@ def _resolve_model(model: Any, req: SimulationRequest):
     if isinstance(model, str) and "." in model and "\n" not in model and "<" not in model \
             and not _looks_like_path(model):
         return ("composite", model)
-    text = Path(str(model)).read_text() if _looks_like_path(model) else str(model)
-    if req.model_format == "antimony" and "<sbml" not in text:
+    from_file = _looks_like_path(model)
+    text = Path(str(model)).read_text() if from_file else str(model)
+    is_sbml = bool(_SBML_ROOT.search(text))
+    if req.model_format == "antimony" and not is_sbml:
         import tellurium as te
-        text = te.antimonyToSBML(text)
+        try:
+            text = te.antimonyToSBML(text)
+        except Exception as e:  # tellurium raises a bare Exception for a syntax error
+            raise ValueError(f"model is not valid Antimony: {e}") from e
+    elif not is_sbml:
+        # Name a file rather than quote it: its contents are not the caller's to see in an error.
+        what = f"file {str(model)!r}" if from_file else f"model {text[:80]!r}"
+        raise ValueError(f"{what} is not SBML text, an existing file, a registered composite id or a "
+                         "curated-model slug (pass model_format='antimony' for Antimony; slugs need the "
+                         "models-db extra)")
     return ("sbml", text)
 
 
@@ -115,7 +131,10 @@ def _resolve_model(model: Any, req: SimulationRequest):
 
 def _run_sbml_tellurium(sbml: str, req: SimulationRequest):
     import roadrunner
-    rr = roadrunner.RoadRunner(sbml)
+    try:
+        rr = roadrunner.RoadRunner(sbml)
+    except RuntimeError as e:  # unreadable or invalid SBML
+        raise ValueError(f"tellurium could not load the model: {e}") from e
     rr.getIntegrator().setValue("relative_tolerance", 1e-6)
     rr.getIntegrator().setValue("absolute_tolerance", 1e-10)
     rr.reset()
@@ -136,7 +155,13 @@ def _run_sbml_tellurium(sbml: str, req: SimulationRequest):
 def _run_sbml_copasi(sbml: str, req: SimulationRequest):
     import COPASI
     dm = COPASI.CRootContainer.addDatamodel()
-    dm.importSBMLFromString(sbml)
+    COPASI.CCopasiMessage.getAllMessageText()  # drop earlier messages so an error names only this model
+    try:
+        imported = dm.importSBMLFromString(sbml)
+    except COPASI.CCopasiException:
+        imported = False
+    if not imported:
+        raise ValueError(f"COPASI could not import the model: {COPASI.CCopasiMessage.getAllMessageText().strip()}")
     task = dm.getTask("Time-Course"); task.setMethodType(COPASI.CTaskEnum.Method_deterministic)
     prob = task.getProblem()
     n = max(2, int(round(req.duration / _sbml_interval(req))) + 1)
@@ -636,10 +661,12 @@ def simulate(model: Any, request: SimulationRequest | None = None, *,
     """
     # A bare curated-model slug resolves to the card's run spec (model + scenario
     # initials + observables + time), filling only what the caller didn't set.
-    if request is None and isinstance(model, str):
-        from . import models_db
-        if models_db.is_slug(model):
-            model, kwargs = models_db.apply_to_request_kwargs(model, scenario, kwargs)
+    from . import models_db
+    if request is None and models_db.is_slug(model):
+        model, kwargs = models_db.apply_to_request_kwargs(model, scenario, kwargs)
+    elif request is not None and models_db.is_slug(model):
+        raise ValueError(f"{model!r} is a curated-model slug, which resolves only without request=; "
+                         "pass the request fields as keyword arguments instead")
     elif scenario is not None:
         raise ValueError("scenario=... only applies to a curated-model slug "
                          "(and not together with an explicit request=)")
