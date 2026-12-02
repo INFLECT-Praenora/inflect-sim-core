@@ -1,11 +1,11 @@
 # Prebuilt compose-api image for simulation-core (design)
 
-Status: **implemented; first CI run pending.** `docker/compose.Dockerfile` and `.github/workflows/compose-image.yml`
+Status: **implemented; CI passes on #51.** `docker/compose.Dockerfile` and `.github/workflows/compose-image.yml`
 implement this layer, and a local linux/amd64 build passes its checks in docker (the decisions it settles are marked
 below). The full design (contract, base image, tests,
 registration) is in viva-biogears:
 [`docs/design/prebuilt-image.md`](https://github.com/vivarium-collective/viva-biogears/blob/main/docs/design/prebuilt-image.md).
-That base image is built and released; the 0.1.2 build this layer uses is not registered on compose-api yet (below).
+That base image is built and released; the 0.1.3 build this layer uses is not registered on compose-api (below).
 This note covers only this repository's layer.
 
 ## Goal
@@ -13,11 +13,11 @@ This note covers only this repository's layer.
 Run a simulation-core composite on compose-api (`compose-api run doc.pbg --simulator <env>`), as the first proof that
 the ARPA-H deliverable runs there. BioGears itself now runs on compose-api: its prebuilt environment `viva-biogears`
 was added in compose-api 0.7.105 and given a compliance case from cluster runs in 0.7.106, and its version 2 (the
-viva-biogears 0.1.1 image) is the default. viva-biogears 0.1.2 is released (1 Dec 2026) and its image is built, but
-it is not registered on compose-api yet. A simulation-core composite still cannot run: `viva_simulation_core` is in
-no environment, a document cannot mix one entry's classes with another's (0.7.105's note), and this repo's
-`Dockerfile`/`Singularity.def` serve the workbench rather than compose-api's runner command line
-(`run <doc> -o <dir> -n <t>`). So this repo needs its own image.
+viva-biogears 0.1.1 image) is the default. viva-biogears 0.1.2 (1 Dec 2026) and 0.1.3 (2 Dec) are released and
+their images built; neither is registered on compose-api. A simulation-core composite still cannot run:
+`viva_simulation_core` is in no environment, a document cannot mix one entry's classes with another's (0.7.105's
+note), and this repo's `Dockerfile`/`Singularity.def` serve the workbench rather than compose-api's runner command
+line (`run <doc> -o <dir> -n <t>`). So this repo needs its own image.
 
 ## This repo's layer
 
@@ -28,23 +28,24 @@ FROM ghcr.io/vivarium-collective/viva-biogears-compose@sha256:<digest>   # BioGe
 # + inflect-sim-core (viva_simulation_core) and the engines its pinned extras need
 ```
 
-The base is viva-biogears 0.1.2 (commit `f114631`), digest
-`sha256:f7049f65149be47422e8dc1a7530f11673da197bf04be984af07412039672cf4` (tag `sha-f114631`). It is not yet
-registered on compose-api, whose `viva-biogears` default is still version 2 (0.1.1, `c1e88cda…`). 0.1.2 changes
-only the simulator code and tests (saved states and timed actions compare BioGears' time in steps); its image
-build, core pins and pybiogears pin are the same as 0.1.1's.
+The base is viva-biogears 0.1.3 (commit `62fc86f`), digest
+`sha256:f74935954a68aa9e882fd5e3f97296a7b90c53d7a786b10db58abe09e926e713` (tag `sha-62fc86f`). It is not registered on
+compose-api, whose `viva-biogears` default is still version 2 (0.1.1, digest `c1e88cda…`), and this layer does not need
+it to be. 0.1.2 changed only the simulator code and tests (saved states and timed actions compare BioGears' time in
+steps); 0.1.3 changes only the image and docs (two docstring lines in code): the image now installs python3's shared
+library with python3 (#28 there, for this layer). Core pins and the pybiogears pin are the same as 0.1.1's.
 
-- **Pin coupling.** `pyproject.toml` pins `viva-biogears` in the `biogears` extra (`f114631`, 0.1.2), and the README
+- **Pin coupling.** `pyproject.toml` pins `viva-biogears` in the `biogears` extra (`62fc86f`, 0.1.3), and the README
   warns that a `viva-biogears` that does not match `pybiogears` returns silent all-NaN physiology. So the base image
   digest must be the one built from the viva-biogears commit this repo pins. The base image records its commits as
   labels: `org.opencontainers.image.revision` (viva-biogears) and `io.github.vivarium-collective.pybiogears`
-  (pybiogears, the `engine` extra's pin in viva-biogears 0.1.2, `01db2efc`; pybiogears is not in this repo's
+  (pybiogears, the `engine` extra's pin in viva-biogears 0.1.2 and 0.1.3, `01db2efc`; pybiogears is not in this repo's
   `uv.lock`). This repo now records the pair in `pyproject.toml`'s `[tool.simulation-core.biogears]`
   (`viva_biogears_commit`, which CI holds equal to the `biogears` extra pin, and `pybiogears_commit`; #40). The image
   CI asserts that the base image's revision label equals that `viva_biogears_commit`, and fails otherwise.
   The pin was `8d02019`, which matched no published base image; #43 moved it to `f114631` (0.1.2), relocking
-  `bigraph-schema` from 1.8.4 to 1.8.3 (0.1.2 requires `<1.8.4`). The workflow also checks the base's pybiogears
-  label against `pybiogears_commit`.
+  `bigraph-schema` from 1.8.4 to 1.8.3 (0.1.2 requires `<1.8.4`), and #51 moved it to `62fc86f` (0.1.3; the lock
+  changes only viva-biogears). The workflow also checks the base's pybiogears label against `pybiogears_commit`.
 - **Install** exactly what `uv.lock` resolves for the `tellurium` and `biogears` extras (`uv export --frozen`, then
   `uv pip install`, then this package `--no-deps`): the lock carries `[tool.uv] override-dependencies`, which pip
   would ignore. One layer installs into the base's `/opt/venv` in place, so the base's venv is not shipped twice and
@@ -55,11 +56,8 @@ build, core pins and pybiogears pin are the same as 0.1.1's.
   the step installs git and ca-certificates and removes them afterwards (installing them updates the base's
   `libssl3t64` to its current Ubuntu patch). The export stays in the image at `/opt/simulation-core/requirements.txt`
   for the venv check. pybiogears is not in the lock, so the base's native build is kept. libroadrunner's wheel needs
-  `libpython3.12.so.1.0`, which the base's python3 does not install, so the step adds `libpython3.12t64` at the
-  version of the base's `python3.12` (the two require `libpython3.12-stdlib` at one exact version, so installing it
-  unpinned would upgrade the base's interpreter). Ubuntu's update pockets keep only the newest version, so once Ubuntu
-  updates python3.12 the build fails, with a message saying so, until the base is rebuilt (open question 6). The
-  layer adds 0.86 GB to the base's 1.37 GB (uncompressed layer sizes, `docker history`).
+  `libpython3.12.so.1.0`, which the base installs with its python3 since 0.1.3 (open question 6). The
+  layer adds 0.85 GB to the base's 1.38 GB (uncompressed layer sizes, `docker history`).
 - **vivarium-workbench** is a base dependency of this repo, so it is in the image, and the runner's `allocate_core()`
   imports it while discovering installed packages. It stays (Alex, 2 Dec 2026): it is a declared dependency, nothing
   in the image breaks, and the trial documents are made with its own compose-api export
@@ -121,15 +119,16 @@ this image does not use it. They are two independent ways to ship this repositor
 What they share is the BioGears pin coupling: viva-biogears and pybiogears must match, or the engine returns NaN
 (pyenv's [`docs/upstreams.md`](https://github.com/INFLECT-Praenora/praenora-runtime-pyenv/blob/main/docs/upstreams.md#biogears)
 says the same). pyenv has no viva-biogears pin of its own: its `uv.lock` takes viva-biogears from this repo's
-`biogears` extra (`8d02019`, 0.1.0, at its submodule commit; `f114631`, 0.1.2, on `main` since #43), and it builds
-pybiogears from its own submodule at `01db2ef`, the commit viva-biogears 0.1.2, like 0.1.1, pins in its `engine` extra.
+`biogears` extra (`8d02019`, 0.1.0, at its submodule commit; `f114631`, 0.1.2, on `main` since #43; `62fc86f`, 0.1.3,
+from #51), and it builds pybiogears from its own submodule at `01db2ef`, the commit viva-biogears 0.1.1 to 0.1.3 pin
+in their `engine` extra.
 So #43's bump (`8d02019` to `f114631`) also moves pyenv's viva-biogears when it takes it, and keeps its pair
 matched, as long as this repo pins plain `viva-biogears` (not `viva-biogears[engine]`, which would add a second
 pybiogears source). When pyenv moves its
 submodule to a commit that includes #43, its build stops (first `uv lock --check` at configuration, then the
 bundle step's `PRAENORA_PYENV_EXPECTED_VERSIONS`, which lists `viva-biogears=0.1.0`, in
 [`cmake/PraenoraPyenvVersions.cmake`](https://github.com/INFLECT-Praenora/praenora-runtime-pyenv/blob/main/cmake/PraenoraPyenvVersions.cmake))
-until its maintainers re-lock and record 0.1.2, as those checks are meant to.
+until its maintainers re-lock and record the new version, as those checks are meant to.
 
 Whether this image should instead be built from the pyenv bundle is not decided here.
 
@@ -146,12 +145,12 @@ Whether this image should instead be built from the pyenv bundle is not decided 
 4. The existing `build-and-push.yml` is generated from viva-template and must not be edited by hand. **Settled:** the
    new workflow is separate and carries no template stamp, as viva-pde-particle's does.
 5. Does the runner work on the `process-bigraph` this repo requires (>= 1.11.2) after it replaces the base's 1.11.1,
-   and on the base's `bigraph-schema` 1.8.3 (viva-biogears 0.1.2 caps it below 1.8.4)? **Yes:** both trials run on
-   process-bigraph 1.11.2 and bigraph-schema 1.8.3 (local linux/amd64 build, docker; the workflow checks the venv
+   and on the base's `bigraph-schema` 1.8.3 (viva-biogears 0.1.2 and later cap it below 1.8.4)? **Yes:** both trials
+   run on process-bigraph 1.11.2 and bigraph-schema 1.8.3 (local linux/amd64 build, docker; the workflow checks the venv
    against the lock and repeats the trials in docker and apptainer on each build). Earlier, partial evidence:
    praenora-runtime-pyenv's v0.1.0 bundles hold the same pair, and its release build ran a simulation with each
    default engine, without compose-api's runner.
 6. `libpython3.12t64` belongs in viva-biogears' base image, installed with its `python3`; this layer then needs no
    apt version pin, does not break when Ubuntu updates python3.12, and does not change the base's interpreter.
-   **In progress:** [viva-biogears#28](https://github.com/vivarium-collective/viva-biogears/pull/28) (version 0.1.3).
-   Once it is released, this layer moves to 0.1.3's image and drops the pin.
+   **Done:** [viva-biogears#28](https://github.com/vivarium-collective/viva-biogears/pull/28), released as 0.1.3; this
+   layer is built on 0.1.3's image and no longer installs the library itself.

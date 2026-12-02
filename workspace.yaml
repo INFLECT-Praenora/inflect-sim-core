@@ -46,7 +46,7 @@ imports:
     description: "COPASI engine (basico) — exact SBML. Optional extra: copasi."
   viva-biogears:
     source: "git+https://github.com/vivarium-collective/viva-biogears"
-    ref: "f11463111dfbd96c2317d5a1ef2b4cbabcd9b949"
+    ref: "62fc86f4adc87079b5fd0f7a996450210935c219"
     mode: reference
     description: "BioGears 8.2.0 C++ whole-body physiology engine. Optional extra: biogears."
   viva-torch:

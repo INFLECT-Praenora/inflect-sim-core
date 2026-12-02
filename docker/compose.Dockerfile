@@ -10,7 +10,7 @@
 # BASE is pinned by digest. It must be the image built from the viva-biogears commit this repo pins
 # (pyproject.toml [tool.simulation-core.biogears].viva_biogears_commit), or BioGears returns silent all-NaN physiology;
 # compose-image.yml checks the base's org.opencontainers.image.revision label against that commit before building.
-ARG BASE=ghcr.io/vivarium-collective/viva-biogears-compose@sha256:f7049f65149be47422e8dc1a7530f11673da197bf04be984af07412039672cf4
+ARG BASE=ghcr.io/vivarium-collective/viva-biogears-compose@sha256:f74935954a68aa9e882fd5e3f97296a7b90c53d7a786b10db58abe09e926e713
 
 FROM ghcr.io/astral-sh/uv:0.11.26@sha256:3d868e555f8f1dbc324afa005066cd11e1053fc4743b9808ca8025283e65efa5 AS uv
 
@@ -30,19 +30,14 @@ RUN test -n "$VIVA_BIOGEARS_SHA" || { echo "VIVA_BIOGEARS_SHA build arg is requi
 #  - uv and the source are mounted for this step only, with no uv cache and a throwaway /tmp; git and
 #    ca-certificates (the lock installs several packages from git) are removed after it (installing them updates
 #    the base's libssl3t64 to Ubuntu's current patch);
-#  - libroadrunner's wheel links libpython3.12.so.1.0, which the base's python3 does not install. Pinned to the base's
-#    python3.12 version (both require libpython3.12-stdlib at one exact version, so unpinned apt would upgrade the
-#    base's interpreter); Ubuntu's update pockets keep only the newest version, so once Ubuntu updates python3.12 this
-#    step fails until the base is rebuilt. viva-biogears#28 moves it into the base (docs/design/prebuilt-image.md).
+#  - libroadrunner's wheel links libpython3.12.so.1.0, which the base installs with its python3 (viva-biogears 0.1.3,
+#    #28), so this layer installs no Python package of the system's.
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=bind,target=/src,rw \
     --mount=type=tmpfs,target=/tmp \
     export UV_NO_CACHE=1 \
     && apt-get update \
-    && py="$(dpkg-query -W -f='${Version}' python3.12)" \
-    && { apt-get install -y --no-install-recommends ca-certificates git "libpython3.12t64=$py" \
-         || { echo "cannot install libpython3.12t64 $py, the base's python3.12: if Ubuntu no longer has that" \
-                   "version, the base image must be rebuilt"; exit 1; }; } \
+    && apt-get install -y --no-install-recommends ca-certificates git \
     && mkdir -p /opt/simulation-core \
     && cd /src \
     && uv export --frozen --no-dev --extra tellurium --extra biogears --no-emit-project \
