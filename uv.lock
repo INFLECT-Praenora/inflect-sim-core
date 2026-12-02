@@ -144,7 +144,7 @@ wheels = [
 
 [[package]]
 name = "bigraph-schema"
-version = "1.8.4"
+version = "1.8.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
@@ -153,9 +153,9 @@ dependencies = [
     { name = "pint" },
     { name = "plum-dispatch" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/91/b7/6c64dc74630817670dd4b9a04dc9450f08f4d0063ffc1d2b6f0d1440329d/bigraph_schema-1.8.4.tar.gz", hash = "sha256:8419b21d2c640113742fe5b2abf37bf3ef2aeaca0d91a9881d402729433d289e", size = 184250, upload-time = "2026-11-20T22:49:17.854Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ff/4a/2a4ab83a3990fd7aafaca5a38dc542190784ae6629d63bd3f60af172afc2/bigraph_schema-1.8.3.tar.gz", hash = "sha256:2ad25dc69f6f3c61e2f028b7a706703af33dff1709f2c53f9f0441e6c0df0a65", size = 188936, upload-time = "2026-10-25T18:42:50.956Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/94/85/b7cdd78a10ac073ddeb1ca5240cd409c4271d93d316b3d444257a5b49bc0/bigraph_schema-1.8.4-py3-none-any.whl", hash = "sha256:23c2a14a2fb6881bcd65f1dc030fcc2d57252d103f1f336e92ec6eaf7846ffca", size = 182170, upload-time = "2026-11-20T22:49:16.493Z" },
+    { url = "https://files.pythonhosted.org/packages/c0/44/c167c5f2e868f13b252398bd8c122bb0bd93b8482a84c4233eeac4884cc1/bigraph_schema-1.8.3-py3-none-any.whl", hash = "sha256:02becc19454260c09a853ffcb1cc32561a3f851ece966c4c7216f1d38e17829d", size = 186489, upload-time = "2026-10-25T18:42:49.439Z" },
 ]
 
 [[package]]
@@ -3671,7 +3671,7 @@ requires-dist = [
     { name = "typer" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'serve'" },
     { name = "viva-amici", marker = "extra == 'amici'", git = "https://github.com/vivarium-collective/viva-amici?rev=42ce5bcb87ff2437d4e34ca0a5076e37edde4ba0" },
-    { name = "viva-biogears", marker = "extra == 'biogears'", git = "https://github.com/vivarium-collective/viva-biogears?rev=8d0201976b2b3a008bc6406fdfe3f980d9bcb77f" },
+    { name = "viva-biogears", marker = "extra == 'biogears'", git = "https://github.com/vivarium-collective/viva-biogears?rev=f11463111dfbd96c2317d5a1ef2b4cbabcd9b949" },
     { name = "viva-copasi", marker = "extra == 'copasi'", git = "https://github.com/vivarium-collective/viva-copasi.git?rev=aa612b6c9b4b163c9b07c76ceb901679e36a4df5" },
     { name = "viva-core", marker = "extra == 'rust'", git = "https://github.com/vivarium-collective/viva-core?rev=154d94c2f30050715e87aa89af2b93b04d5f77b7" },
     { name = "viva-emitters" },
@@ -4193,8 +4193,8 @@ dependencies = [
 
 [[package]]
 name = "viva-biogears"
-version = "0.1.0"
-source = { git = "https://github.com/vivarium-collective/viva-biogears?rev=8d0201976b2b3a008bc6406fdfe3f980d9bcb77f#8d0201976b2b3a008bc6406fdfe3f980d9bcb77f" }
+version = "0.1.2"
+source = { git = "https://github.com/vivarium-collective/viva-biogears?rev=f11463111dfbd96c2317d5a1ef2b4cbabcd9b949#f11463111dfbd96c2317d5a1ef2b4cbabcd9b949" }
 dependencies = [
     { name = "bigraph-schema" },
     { name = "bigraph-viz" },
@@ -4207,7 +4207,7 @@ dependencies = [
     { name = "process-bigraph" },
     { name = "pypdf" },
     { name = "pyyaml" },
-    { name = "vivarium-workbench" },
+    { name = "viva-superpowers", extra = ["evaluator"] },
 ]
 
 [[package]]
