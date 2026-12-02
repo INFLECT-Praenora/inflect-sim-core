@@ -20,13 +20,19 @@ wiring a bespoke python service per module. One ASGI app:
 An engine the model cannot use (``EngineNotApplicable`` / ``EngineNotInstalled``),
 a model simulate() cannot read, or a scenario on a non-slug is a 422 with the
 actionable message — the host sees ``simulate()``'s own error contract. An engine
-failing mid-run is still a 500. Deliberately minimal: no worker pool, auth,
+failing mid-run (``SimulationFailed``) is a 422 too; any other error is a JSON 500
+naming only the exception type (the traceback goes to the server log). NaN/inf in
+the results are sent as null. Deliberately minimal: no worker pool, auth,
 TTL, or persistence — the capability + contract, for the host runtime to wrap.
 """
 from __future__ import annotations
 
 import dataclasses
+import logging
+import math
 from typing import Any
+
+_log = logging.getLogger(__name__)
 
 # Request fields the service forwards to SimulationRequest (model + scenario are
 # handled separately; everything else is a SimulationRequest field).
@@ -42,6 +48,20 @@ def _to_jsonable(obj: Any) -> Any:
         return obj.model_dump()
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
         return dataclasses.asdict(obj)
+    return obj
+
+
+def _json_safe(obj: Any) -> Any:
+    """JSON has no NaN/inf (Starlette's encoder refuses them): send a non-finite float as null.
+    The verification's ``finite`` flag still says the run produced one."""
+    if hasattr(obj, "tolist") and type(obj).__module__ == "numpy":   # numpy scalar or array
+        obj = obj.tolist()
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
     return obj
 
 
@@ -69,7 +89,7 @@ def runtime_app() -> Any:
         return JSONResponse({"modules": [_to_jsonable(m) for m in catalog()]})
 
     async def _simulate(request):
-        from .contract import simulate, SimulationRequest, _looks_like_path
+        from .contract import simulate, SimulationFailed, _looks_like_path
         from .engines import EngineUnavailable
         try:
             body = await request.json()
@@ -88,13 +108,19 @@ def runtime_app() -> Any:
         kwargs = {k: body[k] for k in _REQUEST_FIELDS if k in body}
         try:
             out = simulate(model, scenario=scenario, **kwargs)
+            return JSONResponse(_json_safe(dataclasses.asdict(out)))
         except EngineUnavailable as e:   # EngineNotApplicable / EngineNotInstalled
             return JSONResponse({"error": str(e), "kind": type(e).__name__}, status_code=422)
         except (ValueError, FileNotFoundError, KeyError, ModuleNotFoundError) as e:
             # bad model / unresolvable composite id / missing engine module — a
             # client error (422) with the actionable message, never a 500 stack.
             return JSONResponse({"error": str(e), "kind": type(e).__name__}, status_code=422)
-        return JSONResponse(dataclasses.asdict(out))
+        except SimulationFailed as e:   # the engine took the model but failed mid-run
+            return JSONResponse({"error": str(e), "kind": "SimulationFailed"}, status_code=422)
+        except Exception as e:   # a defect, not the request: log it; don't send internals to the client
+            _log.exception("POST /simulate failed")
+            return JSONResponse({"error": "internal error while running the model (see the server log)",
+                                 "kind": type(e).__name__}, status_code=500)
 
     return Starlette(routes=[
         Route("/health", _health, methods=["GET"]),

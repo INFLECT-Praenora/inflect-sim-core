@@ -105,8 +105,11 @@ and those applicable to SBML), `GET /catalog`, `POST /simulate` (body: `model`, 
 `SimulationRequest` fields passed as keyword arguments, so curated slugs resolve; unknown keys are dropped). An
 engine the model can't use, a model it can't read (not SBML, invalid Antimony, or SBML that tellurium or COPASI
 can't load), a missing composite id or a scenario on anything but a curated slug is a 422 carrying `simulate()`'s
-`ValueError`; an engine failing mid-run (`RuntimeError`), and SBML that pysces or amici can't load, can
-still be a 500. The service refuses a `model` that is a path on the server (422), so it never reads files. The
+`ValueError`; an engine failing mid-run is a 422 too (`simulate()` raises `SimulationFailed`, a
+`RuntimeError`; its message is the engine's own). A bad time window (`duration`/`interval` not a positive number) is
+a `ValueError` from `SimulationRequest`. Any other error is a JSON 500 that names only the exception type and logs the
+traceback. SBML that pysces or amici can't load is not normalised: pysces answers 422 with its internal message, amici
+a JSON 500. Non-finite results go out as `null` (`verification.finite` says so). The service refuses a `model` that is a path on the server (422), so it never reads files. The
 primary engine runs inside the server process (only `cross_engine` gets a subprocess), so one server that serves
 tellurium and then COPASI holds both libSBML copies, the case the isolation above exists for. `/simulate` runs
 synchronously, so a run blocks every other request. A proposal-stage scaffold with no auth, worker pool or

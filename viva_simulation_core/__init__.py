@@ -58,7 +58,7 @@ from viva_simulation_core.orchestration import (  # noqa: E402
 
 __all__ = [
     # simulator identity
-    "simulate", "SimulationRequest", "SimulationResult", "VerificationReport",
+    "simulate", "SimulationRequest", "SimulationResult", "VerificationReport", "SimulationFailed",
     "composites", "models_db",
     # legacy orchestration facade (demoted; see orchestration.py)
     "catalog", "call", "connect", "run", "serve",
@@ -66,7 +66,7 @@ __all__ = [
 
 
 def __getattr__(name: str) -> Any:  # lazy access to the contract dataclasses + models_db
-    if name in ("SimulationRequest", "SimulationResult", "VerificationReport"):
+    if name in ("SimulationRequest", "SimulationResult", "VerificationReport", "SimulationFailed"):
         from . import contract
         return getattr(contract, name)
     if name == "models_db":
