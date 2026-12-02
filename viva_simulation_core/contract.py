@@ -39,7 +39,10 @@ class SimulationRequest:
     observables: list[str] | None = None
     engine: str = "tellurium"
     model_format: str = "sbml"          # for a raw model string: 'sbml' | 'antimony'
-    parameters: dict = field(default_factory=dict)   # {id: value} overrides applied before the run
+    # {SBML id: value} initial-value overrides, the same on every engine: applied after the model's
+    # own initial assignments are evaluated (they don't flow through them); a species id sets its
+    # concentration, any other id its value; an id an assignment rule defines is a ValueError.
+    parameters: dict = field(default_factory=dict)
     verify: tuple[str, ...] = ("ran", "finite", "admissible")
     bounds: dict | None = None          # {observable: [lo, hi]} for admissibility
     cross_engine: str | None = None     # e.g. "copasi" — re-run and check agreement
@@ -144,11 +147,19 @@ def _resolve_model(model: Any, req: SimulationRequest):
 
 # ------------------------------------------------------------------- engine runners
 
-def _rr_set_parameters(rr, parameters) -> None:
-    """Apply ``req.parameters`` to a RoadRunner model; an id it can't set is a ValueError."""
-    for k, v in (parameters or {}).items():
+def _rr_species(rr) -> set[str]:
+    return set(rr.model.getFloatingSpeciesIds()) | set(rr.model.getBoundarySpeciesIds())
+
+
+def _rr_apply_parameters(rr, parameters) -> None:
+    """Apply ``req.parameters`` to a RoadRunner model. A species id sets its concentration, the
+    quantity every engine reports for a species (a bare species id in roadrunner is the amount);
+    any other id (parameter, compartment) sets its value. Non-species go first, so a species
+    concentration is taken in the compartment size being set."""
+    species = _rr_species(rr)
+    for k, v in sorted((parameters or {}).items(), key=lambda kv: kv[0] in species):
         try:
-            rr.setValue(k, float(v))
+            rr.setValue(f"[{k}]" if k in species else k, float(v))
         except RuntimeError as e:   # unknown id, or one an assignment rule defines
             raise ValueError(f"cannot set parameter {k!r}: {e}") from e
 
@@ -162,14 +173,17 @@ def _run_sbml_tellurium(sbml: str, req: SimulationRequest):
     rr.getIntegrator().setValue("relative_tolerance", 1e-6)
     rr.getIntegrator().setValue("absolute_tolerance", 1e-10)
     rr.reset()
-    _rr_set_parameters(rr, req.parameters)
+    _rr_apply_parameters(rr, req.parameters)
     obs = req.observables or []
     for k in obs:   # an unknown id is the caller's mistake, not a failed run
         try:
             rr.getValue(k)
         except RuntimeError as e:
             raise ValueError(f"tellurium: the model has no {k!r} to report ({e})") from e
-    sel = ["time"] + list(obs)
+    # Report a species as its concentration ("[S]"), as COPASI, pysces and viva-tellurium do;
+    # roadrunner's bare "S" selection is the amount, which differs whenever the compartment isn't 1.
+    species = _rr_species(rr)
+    sel = ["time"] + [f"[{k}]" if k in species else k for k in obs]
     n = max(2, int(round(req.duration / _sbml_interval(req))) + 1)
     t0 = time.perf_counter()
     arr = np.array(rr.simulate(0, req.duration, n, sel))
@@ -180,9 +194,61 @@ def _run_sbml_tellurium(sbml: str, req: SimulationRequest):
     return results, wall
 
 
+def _copasi_apply_parameters(COPASI, model, parameters) -> dict:
+    """Apply ``req.parameters`` by SBML id with the roadrunner runner's meaning, and return the
+    model's entities by SBML id. The model's initial assignments are evaluated first and then
+    frozen (as roadrunner's set-after-reset and its getCurrentSBML do), so an override changes only
+    the entity it names: a species its initial concentration, a compartment or global parameter its
+    initial value. An id an assignment rule defines can't be set (ValueError, as on roadrunner)."""
+    entities = {e.getSBMLId(): e for e in [*model.getCompartments(), *model.getModelValues(),
+                                           *model.getMetabolites()]}
+    if not parameters:
+        return entities
+    unknown = sorted(set(parameters) - set(entities))
+    if unknown:
+        raise ValueError(f"COPASI: the model has no species, compartment or parameter with id {unknown}")
+    ruled = sorted(k for k in parameters if entities[k].getStatus() == COPASI.CModelEntity.Status_ASSIGNMENT)
+    if ruled:
+        raise ValueError(f"COPASI: {ruled} is defined by an assignment rule, so it can't be set")
+    frozen = [ent for ent in entities.values() if ent.getInitialExpression()]
+    for ent in frozen:   # freeze initial assignments at the values import computed
+        ent.setInitialExpression("")
+    if frozen:   # rebuild the dependency graph, or updateInitialValues still applies the old expressions
+        model.setCompileFlag(True)
+        model.compileIfNecessary()
+    species = {k for k in parameters if isinstance(entities[k], COPASI.CMetab)}
+    # Non-species first, so a species concentration is taken in the compartment size being set.
+    for keys, setter, ref in ((set(parameters) - species, "setInitialValue", "getInitialValueReference"),
+                              (species, "setInitialConcentration", "getInitialConcentrationReference")):
+        changed = COPASI.ObjectStdVector()
+        for k in sorted(keys):
+            getattr(entities[k], setter)(float(parameters[k]))
+            changed.append(getattr(entities[k], ref)())
+        if changed.size():
+            model.updateInitialValues(changed)   # recompute what follows from them (e.g. amounts)
+    return entities
+
+
+def _copasi_constant(COPASI, ent):
+    """A fixed entity's value, which COPASI leaves out of the time series; None if it can change."""
+    fixed = COPASI.CModelEntity.Status_FIXED
+    if ent is None or ent.getStatus() != fixed:
+        return None
+    if isinstance(ent, COPASI.CMetab):
+        return ent.getInitialConcentration() if ent.getCompartment().getStatus() == fixed else None
+    return ent.getInitialValue()
+
+
 def _run_sbml_copasi(sbml: str, req: SimulationRequest):
     import COPASI
     dm = COPASI.CRootContainer.addDatamodel()
+    try:
+        return _copasi_run(COPASI, dm, sbml, req)
+    finally:
+        COPASI.CRootContainer.removeDatamodel(dm)
+
+
+def _copasi_run(COPASI, dm, sbml: str, req: SimulationRequest):
     COPASI.CCopasiMessage.getAllMessageText()  # drop earlier messages so an error names only this model
     try:
         imported = dm.importSBMLFromString(sbml)
@@ -190,6 +256,7 @@ def _run_sbml_copasi(sbml: str, req: SimulationRequest):
         imported = False
     if not imported:
         raise ValueError(f"COPASI could not import the model: {COPASI.CCopasiMessage.getAllMessageText().strip()}")
+    entities = _copasi_apply_parameters(COPASI, dm.getModel(), req.parameters)
     task = dm.getTask("Time-Course"); task.setMethodType(COPASI.CTaskEnum.Method_deterministic)
     prob = task.getProblem()
     n = max(2, int(round(req.duration / _sbml_interval(req))) + 1)
@@ -203,12 +270,22 @@ def _run_sbml_copasi(sbml: str, req: SimulationRequest):
     t0 = time.perf_counter(); ok = task.processRaw(True); wall = time.perf_counter() - t0
     if not ok:   # COPASI keeps the time series up to the failure; don't pass it off as a run
         raise RuntimeError(f"COPASI time course failed: {COPASI.CCopasiMessage.getAllMessageText().strip()}")
-    ts = task.getTimeSeries(); col = {ts.getTitle(i): i for i in range(ts.getNumVariables())}
+    ts = task.getTimeSeries()
+    # Look observables up by SBML id first: a column's title is the entity's display name,
+    # which differs from its id in many BioModels (e.g. species S1 named "Glucose").
+    by_id = {ts.getSBMLId(i, dm): i for i in range(1, ts.getNumVariables())}
+    col = {ts.getTitle(i): i for i in range(ts.getNumVariables())}
     steps = ts.getRecordedSteps()
     results = {"time": [ts.getData(s, col.get("Time", 0)) for s in range(steps)]}
     for k in (req.observables or []):
-        c = col.get(k) or col.get("Values[%s]" % k)
-        results[k] = [ts.getData(s, c) for s in range(steps)] if c is not None else None
+        c = next((x for x in (by_id.get(k), col.get(k), col.get("Values[%s]" % k)) if x is not None), None)
+        # getConcentrationData: a species' concentration (getData is its particle number); any
+        # other entity's value, same as getData.
+        if c is not None:
+            results[k] = [ts.getConcentrationData(s, c) for s in range(steps)]
+        else:   # not in the series: a fixed entity is constant; anything else (e.g. a flux) is None
+            v = _copasi_constant(COPASI, entities.get(k))
+            results[k] = [v] * steps if v is not None else None
     return results, wall
 
 
@@ -446,10 +523,10 @@ def _run_sbml_via_fullreport(sbml: str, engine: str, req: SimulationRequest):
     import tempfile
     from .analysis.run_engines import run_fullreport
     if req.parameters:
-        # bake overrides into the SBML initial values, as tellurium's rr.setValue does
+        # bake overrides into the SBML initial values, exactly as the tellurium runner applies them
         import roadrunner
         rr = roadrunner.RoadRunner(sbml)
-        _rr_set_parameters(rr, req.parameters)
+        _rr_apply_parameters(rr, req.parameters)
         sbml = rr.getCurrentSBML()
     n = max(2, int(round(req.duration / _sbml_interval(req))) + 1)   # includes t=0
     # The pysces/amici wrappers take a model *file path*, not SBML text.

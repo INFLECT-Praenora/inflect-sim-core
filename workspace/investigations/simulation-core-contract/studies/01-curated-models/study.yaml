@@ -3,8 +3,8 @@ name: 01-curated-models
 investigation: simulation-core-contract
 status: ran
 title: "Curated models through the full contract — run, verify, cross-check, reproduce the paper"
-confidence: Preliminary
-verdict: partial
+confidence: Accepted
+verdict: supported
 
 parent_studies: [00-contract]
 
@@ -24,11 +24,11 @@ claim: |
   out/curated_runs.json, chart 01). For reynolds-2006-acute-inflammation, Tellurium
   reaches the model's published healthy steady state (P -> 0, C_A ~ 0.125) and the
   reproduces_card check passes (converged, every target within tolerance). The
-  cross-engine check against COPASI does NOT pass: COPASI diverges numerically on this
-  model (values ~1e20, with and without the scenario parameters applied), so the engines
-  do not agree. That is a genuine open finding the contract surfaced - the verification
-  did its job - not a defect in the study. The overall verification therefore fails and
-  the verdict is partial. Cause of the COPASI divergence is not yet diagnosed.
+  cross-engine check against COPASI passes too: Tellurium and COPASI agree to ~2e-6 on
+  P, N*, D and C_A, so the whole verification passes. An earlier run reported COPASI
+  "diverging" (~1e20); that was a defect in the contract's COPASI runner, not in COPASI
+  or the model: it returned species as particle numbers and ignored the scenario's
+  initial values (both fixed in simulate(), with regression tests).
 
 expected_behavior:
   - name: every-curated-model-runs-and-self-verifies
@@ -36,7 +36,7 @@ expected_behavior:
     status: supported
   - name: cross-engine-agreement-on-curated-models
     statement: "Tellurium and COPASI agree within tolerance on every curated model."
-    status: partial
+    status: supported
 
 findings:
   - id: curated-models-self-verify
@@ -46,15 +46,18 @@ findings:
       simulate(slug, cross_engine="copasi"). Reynolds 2006: ran, finite, admissible on
       P, N*, D, C_A; reproduces_card passed (converged, max relative change ~5e-4).
     status: supported
-  - id: copasi-diverges-on-reynolds
-    summary: "The cross-engine check correctly flags that COPASI diverges numerically on Reynolds 2006 (~1e20) while Tellurium reaches the published steady state."
+  - id: copasi-agrees-on-reynolds
+    summary: "Tellurium and COPASI agree on Reynolds 2006 to ~2e-6 through the cross-engine check."
     detail: |
-      With cross_engine="copasi" the contract compares COPASI against Tellurium and
-      reports within_tolerance=false (see out/curated_runs.json). The divergence occurs
-      with and without the scenario parameters applied, so it is a COPASI numerical
-      behaviour on this model, not a parameter-application bug. Tellurium's result
-      reproduces the card. Open: diagnose the COPASI divergence (solver settings / stiffness).
-    status: partial
+      With cross_engine="copasi" the contract runs COPASI in its own process and compares
+      it against Tellurium on P, N*, D and C_A: max_rel_diff ~2.4e-6, within_tolerance=true
+      (out/curated_runs.json). An earlier run reported within_tolerance=false with COPASI
+      values ~1e20 and read it as COPASI numerical divergence. The cause was the contract's
+      COPASI runner: it reported species as particle numbers (amount x Avogadro) instead
+      of concentrations, and it ignored parameters=, so the scenario's initial values
+      never reached COPASI (which is why applying them changed nothing). Both are fixed,
+      with regression tests, in simulation-core tests/test_contract_species_units.py.
+    status: supported
 
 visualizations:
   - name: "Curated models through the contract - observables over time (left) and verification per model (right)"
