@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Study 01 (baseline parity) figure. Pure read of out/baseline.json.
+"""Baseline-parity figure for study 05 (fidelity). Pure read of data/baseline.json.
 
     .venv/bin/python workspace/investigations/biogears-sbml-sepsis/make_baseline_figure.py
 """
@@ -11,8 +11,8 @@ import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 HERE = Path(__file__).resolve().parent
-STUDY = HERE / "studies" / "01-baseline-parity"
-D = json.load(open(STUDY / "out" / "baseline.json"))
+STUDY = HERE / "studies" / "05-fidelity"
+D = json.load(open(STUDY / "data" / "baseline.json"))
 ENGINE = "#b3462f"; SBML = "#2f6fb3"; TARGET = "#7a7f87"
 
 plt.rcParams.update({
@@ -45,8 +45,8 @@ cap = ("At-rest baseline (no infection): the real BioGears 8.2.0 engine and the 
        "infection in studies 02-03 is attributable to the model, not a mismatched starting point. Values are "
        "the committed severity-0 run results (engine 5 min, SBML 30 s).")
 d = STUDY / "charts"; d.mkdir(parents=True, exist_ok=True)
-fig.savefig(d / "01_baseline_parity.svg", bbox_inches="tight")
-fig.savefig(d / "01_baseline_parity.png", bbox_inches="tight")
-json.dump({"title": "01_baseline_parity", "interpretation": cap, "caption": cap},
-          open(d / "01_baseline_parity.meta.json", "w"), indent=1)
-plt.close(fig); print("wrote", d / "01_baseline_parity.svg")
+fig.savefig(d / "00_baseline_parity.svg", bbox_inches="tight")
+fig.savefig(d / "00_baseline_parity.png", bbox_inches="tight")
+json.dump({"title": "00_baseline_parity", "interpretation": cap, "caption": cap},
+          open(d / "00_baseline_parity.meta.json", "w"), indent=1)
+plt.close(fig); print("wrote", d / "00_baseline_parity.svg")

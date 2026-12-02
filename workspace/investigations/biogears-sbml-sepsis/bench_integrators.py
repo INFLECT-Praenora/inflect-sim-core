@@ -14,7 +14,7 @@ representative window:
 We sweep the RK4 step size, measure stability + accuracy vs the stiff reference,
 and extrapolate the step count to a full 48 h simulation (172800 s).
 
-Writes studies/06-ode-integrator-runtime/out/integrator_bench.json.
+Writes studies/04-performance/out/integrator_bench.json.
 Run: .venv/bin/python workspace/investigations/biogears-sbml-sepsis/bench_integrators.py
 """
 import json, os, subprocess, sys, time
@@ -24,7 +24,7 @@ import roadrunner
 
 HERE = Path(__file__).resolve().parent
 MODEL = HERE / "sources" / "biogears_sepsis.xml"
-OUT = HERE / "studies" / "06-ode-integrator-runtime" / "out" / "integrator_bench.json"
+OUT = HERE / "studies" / "04-performance" / "out" / "integrator_bench.json"
 T = 60.0                 # short window; stiffness (fast eigenvalue) sets the stability limit regardless of window
 H48 = 172800.0           # 48 h in seconds, for step-count extrapolation
 RK45_CAP_S = 45          # wall-clock cap for the stability-limited explicit run
@@ -99,7 +99,7 @@ def main():
         "median_relerr_nonneg": float(np.median(rel[nn])),
         "p90_relerr_nonneg": float(np.percentile(rel[nn], 90)),
         "worst": [{"id": ids[i], "cvode": float(ref[i]), "rk4": float(f001[i]), "relerr": float(rel[i])} for i in worst],
-        # full per-state error so the figure is a pure read (no re-simulation needed)
+        # full per-state error, so the result can be read without re-simulating
         "all_states": [{"id": ids[i], "relerr": float(rel[i])} for i in range(n_states)],
     }
 
