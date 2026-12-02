@@ -30,9 +30,10 @@ RUN test -n "$VIVA_BIOGEARS_SHA" || { echo "VIVA_BIOGEARS_SHA build arg is requi
 #  - uv and the source are mounted for this step only, with no uv cache and a throwaway /tmp; git and
 #    ca-certificates (the lock installs several packages from git) are removed after it (installing them updates
 #    the base's libssl3t64 to Ubuntu's current patch);
-#  - libroadrunner's wheel links libpython3.12.so.1.0, which the base's python3 does not install. It must be the
-#    base's python3.12 version, and Ubuntu's archive keeps only the newest: once Ubuntu updates python3.12 this
-#    step fails until the base is rebuilt (the base itself should install it: docs/design/prebuilt-image.md).
+#  - libroadrunner's wheel links libpython3.12.so.1.0, which the base's python3 does not install. Pinned to the base's
+#    python3.12 version (both require libpython3.12-stdlib at one exact version, so unpinned apt would upgrade the
+#    base's interpreter); Ubuntu's update pockets keep only the newest version, so once Ubuntu updates python3.12 this
+#    step fails until the base is rebuilt. viva-biogears#28 moves it into the base (docs/design/prebuilt-image.md).
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=bind,target=/src,rw \
     --mount=type=tmpfs,target=/tmp \

@@ -56,9 +56,10 @@ build, core pins and pybiogears pin are the same as 0.1.1's.
   `libssl3t64` to its current Ubuntu patch). The export stays in the image at `/opt/simulation-core/requirements.txt`
   for the venv check. pybiogears is not in the lock, so the base's native build is kept. libroadrunner's wheel needs
   `libpython3.12.so.1.0`, which the base's python3 does not install, so the step adds `libpython3.12t64` at the
-  version of the base's `python3.12`. Ubuntu's archive keeps only the newest version, so once Ubuntu updates
-  python3.12 the build fails, with a message saying so, until the base is rebuilt (open question 6). The layer adds
-  0.86 GB to the base's 1.37 GB (uncompressed layer sizes, `docker history`).
+  version of the base's `python3.12` (the two require `libpython3.12-stdlib` at one exact version, so installing it
+  unpinned would upgrade the base's interpreter). Ubuntu's update pockets keep only the newest version, so once Ubuntu
+  updates python3.12 the build fails, with a message saying so, until the base is rebuilt (open question 6). The
+  layer adds 0.86 GB to the base's 1.37 GB (uncompressed layer sizes, `docker history`).
 - **vivarium-workbench** is a base dependency of this repo, so it is in the image, and the runner's `allocate_core()`
   imports it while discovering installed packages. It stays (Alex, 2 Dec 2026): it is a declared dependency, nothing
   in the image breaks, and the trial documents are made with its own compose-api export
@@ -150,6 +151,7 @@ Whether this image should instead be built from the pyenv bundle is not decided 
    against the lock and repeats the trials in docker and apptainer on each build). Earlier, partial evidence:
    praenora-runtime-pyenv's v0.1.0 bundles hold the same pair, and its release build ran a simulation with each
    default engine, without compose-api's runner.
-6. `libpython3.12t64` belongs in viva-biogears' base image, installed in the same step as its `python3` so the two
-   always match; this layer then needs no apt version pin and does not break when Ubuntu updates python3.12. Not
-   raised with viva-biogears yet.
+6. `libpython3.12t64` belongs in viva-biogears' base image, installed with its `python3`; this layer then needs no
+   apt version pin, does not break when Ubuntu updates python3.12, and does not change the base's interpreter.
+   **In progress:** [viva-biogears#28](https://github.com/vivarium-collective/viva-biogears/pull/28) (version 0.1.3).
+   Once it is released, this layer moves to 0.1.3's image and drops the pin.
