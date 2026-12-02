@@ -13,15 +13,13 @@ its model default (1e12) so the infection event cannot fire.
 """
 from __future__ import annotations
 
-from pathlib import Path
-
 from process_bigraph.composite_generator import composite_generator
 
 from viva_simulation_core.core import build_core
+from viva_simulation_core.composites._sepsis_sources import SEPSIS_SOURCES
 from viva_simulation_core.engines import require as require_engine
 
-SBML_PATH = (Path(__file__).resolve().parents[2] / 'workspace' / 'investigations'
-             / 'biogears-sbml-sepsis' / 'sources' / 'biogears_sepsis.xml')
+SBML_PATH = SEPSIS_SOURCES / 'biogears_sepsis.xml'
 
 # shared observable name -> SBML variable id
 SEPSIS_OBSERVABLES = {

@@ -1,0 +1,203 @@
+# Container image for running simulation-core documents on compose-api (SLURM + Apptainer), layered on viva-biogears'
+# compose image. Design: docs/design/prebuilt-image.md. Not generated from viva-template (build-and-push.yml is; it
+# builds ./Dockerfile for the workbench), after viva-biogears' own compose-image.yml.
+#
+# Builds docker/compose.Dockerfile (linux/amd64), then checks it before pushing:
+#   0. the base image is the one built from the viva-biogears commit pyproject pins (its revision label), with the
+#      pybiogears commit pyproject records;
+#   1. the image's venv is uv.lock's export for its extras (plus pip, pybiogears and this package), each package
+#      once, and this package's sepsis model files are in site-packages (docker/check_venv.py; the lock replaces the
+#      base's process-bigraph 1.11.1 and moves 23 other base packages, mostly down);
+#   2. docker, as a non-root user: two trial archives made by the workbench's own compose-api export
+#      (docker/make_document.py) run through the entrypoint, results checked (docker/check_results.py):
+#      sepsis_cosim (Tellurium physiology + this package's antibiotic controller) and viva-biogears' biogears_sepsis;
+#   3. apptainer, as a non-root user, the compose-api job command (--compat --workdir --bind /experiment);
+#   4. apptainer, a job stopped with SIGTERM keeps the rows it reached.
+# On main it pushes ghcr.io/<owner>/inflect-sim-core-compose:{sha-<short>,latest} and prints the digest in the summary.
+name: Compose image
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - docker/**
+      - .github/workflows/compose-image.yml
+      - viva_simulation_core/**
+      - workspace/investigations/biogears-sbml-sepsis/sources/**
+      - pyproject.toml
+      - uv.lock
+      - workspace.yaml
+      - LICENSE
+  push:
+    branches: [main]
+    paths:
+      - docker/**
+      - .github/workflows/compose-image.yml
+      - viva_simulation_core/**
+      - workspace/investigations/biogears-sbml-sepsis/sources/**
+      - pyproject.toml
+      - uv.lock
+      - workspace.yaml
+      - LICENSE
+
+concurrency:
+  group: compose-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-test-push:
+    runs-on: ubuntu-24.04  # not -latest (now 26.04): apptainer 1.3.6 needs libfuse3-3, which 26.04 does not have
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Pins and image name
+        id: pin
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import re, tomllib
+          with open("pyproject.toml", "rb") as f:
+              pair = tomllib.load(f)["tool"]["simulation-core"]["biogears"]
+          (base,) = re.findall(r"^ARG BASE=(\S+@sha256:[0-9a-f]{64})$", open("docker/compose.Dockerfile").read(), re.M)
+          print(f"viva_biogears={pair['viva_biogears_commit']}")
+          print(f"pybiogears={pair['pybiogears_commit']}")
+          print(f"base={base}")
+          PY
+          {
+            echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/inflect-sim-core-compose"
+            echo "tag=sha-${GITHUB_SHA::7}"
+          } >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+      # A viva-biogears that does not match its pybiogears build returns silent all-NaN physiology, so the base must be
+      # the image built from the commits this repo records ([tool.simulation-core.biogears], checked against the
+      # biogears extra by tests/test_biogears_pairing.py).
+      - name: The base image is the pinned viva-biogears build
+        run: |
+          set -euo pipefail
+          BASE="${{ steps.pin.outputs.base }}"
+          docker pull --platform linux/amd64 "$BASE"
+          rev=$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$BASE")
+          pyb=$(docker inspect --format '{{ index .Config.Labels "io.github.vivarium-collective.pybiogears" }}' "$BASE")
+          test "$rev" = "${{ steps.pin.outputs.viva_biogears }}" || { echo "base built from viva-biogears $rev, pyproject pins ${{ steps.pin.outputs.viva_biogears }}"; exit 1; }
+          test "$pyb" = "${{ steps.pin.outputs.pybiogears }}" || { echo "base has pybiogears $pyb, pyproject records ${{ steps.pin.outputs.pybiogears }}"; exit 1; }
+          echo "base: viva-biogears $rev, pybiogears $pyb"
+
+      # The build cache is pruned afterwards: apptainer's image build below needs the disk.
+      - name: Build (linux/amd64)
+        run: |
+          docker build --platform linux/amd64 -f docker/compose.Dockerfile \
+            --build-arg SIM_CORE_SHA="$GITHUB_SHA" \
+            --build-arg IMAGE_VERSION="${{ steps.pin.outputs.tag }}" \
+            --build-arg VIVA_BIOGEARS_SHA="${{ steps.pin.outputs.viva_biogears }}" \
+            -t "${{ steps.pin.outputs.name }}:${{ steps.pin.outputs.tag }}" .
+          docker image ls "${{ steps.pin.outputs.name }}"
+          docker builder prune -af
+          df -h /
+
+      # vivarium-workbench is a dependency of this package, so it is in the image and the runner's allocate_core()
+      # imports it while discovering installed packages; the trial archives are made with its compose-api export.
+      - name: The image's venv is the lock
+        run: |
+          IMG="${{ steps.pin.outputs.name }}:${{ steps.pin.outputs.tag }}"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/docker:/checks:ro" --entrypoint sh "$IMG" \
+            -c '/opt/venv/bin/python /checks/check_venv.py && /opt/venv/bin/python -m pip check'
+
+      - name: Job command in docker, as a non-root user
+        run: |
+          set -euo pipefail
+          IMG="${{ steps.pin.outputs.name }}:${{ steps.pin.outputs.tag }}"
+          mkdir -p exp && chmod 777 exp
+          U="$(id -u):$(id -g)"; test "$(id -u)" != 0
+          for trial in cosim biogears; do
+            docker run --rm --user "$U" -e HOME=/tmp -v "$PWD:/work:ro" -v "$PWD/exp:/experiment" \
+              --entrypoint /opt/venv/bin/python "$IMG" /work/docker/make_document.py /work "/experiment/$trial.omex" "$trial"
+          done
+          docker run --rm --user "$U" -e HOME=/tmp -v "$PWD/exp:/experiment" "$IMG" run /experiment/cosim.omex -o /experiment/out-cosim -n 600
+          python3 docker/check_results.py exp/out-cosim cosim 600
+          docker run --rm --user "$U" -e HOME=/tmp -v "$PWD/exp:/experiment" "$IMG" run /experiment/biogears.omex -o /experiment/out-biogears -n 120
+          python3 docker/check_results.py exp/out-biogears biogears 120
+
+      - uses: eWaterCycle/setup-apptainer@v2
+        with:
+          apptainer-version: 1.3.6
+
+      # compose_api/simulation/job_script.py: singularity run --compat --workdir <w> --bind <dir>:/experiment <image>
+      # run /experiment/<doc> -o <out> -n <t>. Run as the (non-root) runner user: root has no tmpfs limit.
+      - name: compose-api job contract (apptainer --compat, non-root)
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          IMG="${{ steps.pin.outputs.name }}:${{ steps.pin.outputs.tag }}"
+          apptainer build image.sif "docker-daemon://$IMG"
+          for trial in cosim biogears; do
+            mkdir -p "exp-$trial" "work-$trial"
+            cp "exp/$trial.omex" "exp-$trial/"
+          done
+          apptainer run --compat --workdir "$PWD/work-cosim" --bind "$PWD/exp-cosim:/experiment" image.sif \
+            run /experiment/cosim.omex -o /experiment/output -n 600
+          python3 docker/check_results.py exp-cosim/output cosim 600
+          apptainer run --compat --workdir "$PWD/work-biogears" --bind "$PWD/exp-biogears:/experiment" image.sif \
+            run /experiment/biogears.omex -o /experiment/output -n 120
+          python3 docker/check_results.py exp-biogears/output biogears 120
+
+      # A stopped job keeps the rows it reached (compose-api's job script sends SIGTERM to the singularity process,
+      # which reaches the runner, PID 1 under the base's exec entrypoint). Periodic writes are hourly, so a results file
+      # can only come from the runner's write on SIGTERM. BioGears runs at about 6 simulated seconds per second, so a
+      # 3,600 s run is still going after the 60 s wait (too short a wait fails on "did not advance", never passes falsely).
+      - name: A stopped job keeps its rows (apptainer --compat, SIGTERM to the job's process only)
+        run: |
+          set -euo pipefail
+          mkdir -p exp-stop/output work-stop
+          cp exp/biogears.omex exp-stop/
+          printf 'COMPOSE_CHECKPOINT_SECONDS=3600\n' > checkpoint.env
+          apptainer run --compat --workdir "$PWD/work-stop" --env-file checkpoint.env --bind "$PWD/exp-stop:/experiment" \
+            image.sif run /experiment/biogears.omex -o /experiment/output -n 3600 &
+          sim=$!
+          sleep 60
+          kill -0 "$sim" || { echo "the run ended before the signal"; exit 1; }
+          if ls exp-stop/output/results_*.pber 2>/dev/null; then echo "a results file before the signal: not from SIGTERM"; exit 1; fi
+          kill -TERM "$sim"
+          for _ in $(seq 120); do kill -0 "$sim" 2>/dev/null || break; sleep 1; done
+          if kill -0 "$sim" 2>/dev/null; then
+            echo "the job did not stop within 120 s of SIGTERM"; kill -KILL "$sim"; exit 1
+          fi
+          rc=0; wait "$sim" || rc=$?
+          test "$rc" = 143 || { echo "exit $rc, not 143"; exit 1; }
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, "docker")
+          from pathlib import Path
+          from check_results import check
+          summary = check(Path("exp-stop/output"), "biogears")  # whole rows, the engine advanced, vitals living
+          assert summary["t_end"] < 3600, f"not stopped before the requested end: {summary}"
+          print("stopped run kept its rows", summary)
+          PY
+          rm -f image.sif
+
+      - name: Log in to GHCR
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push and record the digest
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          IMG="${{ steps.pin.outputs.name }}"
+          docker tag "$IMG:${{ steps.pin.outputs.tag }}" "$IMG:latest"
+          docker push "$IMG:${{ steps.pin.outputs.tag }}"
+          docker push "$IMG:latest"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMG:${{ steps.pin.outputs.tag }}")
+          {
+            echo "### inflect-sim-core-compose image"
+            echo "Register by digest: \`$digest\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=image digest::$digest"
