@@ -1,0 +1,12 @@
+# Only what building the package needs (docker/compose.Dockerfile mounts the context at /src for its install step).
+# The license goes into the wheel's metadata.
+*
+!pyproject.toml
+!uv.lock
+!LICENSE
+!viva_simulation_core/
+!workspace/investigations/biogears-sbml-sepsis/sources/biogears_sepsis.xml
+!workspace/investigations/biogears-sbml-sepsis/sources/proto_valve.xml
+!workspace/investigations/biogears-sbml-sepsis/sources/proto_valve_eventfree.xml
+!workspace/investigations/biogears-sbml-sepsis/sources/sepsis_events.json
+**/__pycache__

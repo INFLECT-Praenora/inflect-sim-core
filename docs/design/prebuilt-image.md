@@ -1,9 +1,12 @@
 # Prebuilt compose-api image for simulation-core (design)
 
-Status: **proposal, for review. No image is built by this PR.** The full design (contract, base image, tests,
+Status: **implemented; first CI run pending.** `docker/compose.Dockerfile` and `.github/workflows/compose-image.yml`
+implement this layer, and a local linux/amd64 build passes its checks in docker (the decisions it settles are marked
+below). The full design (contract, base image, tests,
 registration) is in viva-biogears:
 [`docs/design/prebuilt-image.md`](https://github.com/vivarium-collective/viva-biogears/blob/main/docs/design/prebuilt-image.md).
-That base image is built, released and registered (below). This note covers only this repository's layer.
+That base image is built and released; the 0.1.2 build this layer uses is not registered on compose-api yet (below).
+This note covers only this repository's layer.
 
 ## Goal
 
@@ -31,7 +34,7 @@ registered on compose-api, whose `viva-biogears` default is still version 2 (0.1
 only the simulator code and tests (saved states and timed actions compare BioGears' time in steps); its image
 build, core pins and pybiogears pin are the same as 0.1.1's.
 
-- **Pin coupling.** `pyproject.toml` pins `viva-biogears` at `8d02019...` in the `biogears` extra, and the README
+- **Pin coupling.** `pyproject.toml` pins `viva-biogears` in the `biogears` extra (`f114631`, 0.1.2), and the README
   warns that a `viva-biogears` that does not match `pybiogears` returns silent all-NaN physiology. So the base image
   digest must be the one built from the viva-biogears commit this repo pins. The base image records its commits as
   labels: `org.opencontainers.image.revision` (viva-biogears) and `io.github.vivarium-collective.pybiogears`
@@ -39,38 +42,61 @@ build, core pins and pybiogears pin are the same as 0.1.1's.
   `uv.lock`). This repo now records the pair in `pyproject.toml`'s `[tool.simulation-core.biogears]`
   (`viva_biogears_commit`, which CI holds equal to the `biogears` extra pin, and `pybiogears_commit`; #40). The image
   CI asserts that the base image's revision label equals that `viva_biogears_commit`, and fails otherwise.
-  The current pin `8d02019` is 29 commits behind 0.1.2 and matches no published base image, so the layer starts by
-  bumping it to `f114631` (a change of its own, with this repo's tests; prepared, not yet opened). That bump is
-  more than a rev change: 0.1.2 requires `bigraph-schema>=1.8.3,<1.8.4`, while this repo's `uv.lock` resolves
-  1.8.4, so the relock downgrades it.
-- **Install** this package into the base image's venv with `uv pip install` at the pinned commit; do not `uv sync`
-  the `dev`/`serve` extras. `vivarium-workbench` is a base dependency of this repo, so it is still installed; the
-  image must not import `vivarium_workbench`, as in viva-pde-particle's image. The base
-  venv holds `process-bigraph==1.11.1` and `bigraph-schema==1.8.3` (viva-biogears' `docker/compose-constraints.txt`,
-  the core compose-api's runner was written for), while this repo requires `process-bigraph>=1.11.2`: the install
-  would replace the base's core, so the image test must run the runner on the result (open question 5).
+  The pin was `8d02019`, which matched no published base image; #43 moved it to `f114631` (0.1.2), relocking
+  `bigraph-schema` from 1.8.4 to 1.8.3 (0.1.2 requires `<1.8.4`). The workflow also checks the base's pybiogears
+  label against `pybiogears_commit`.
+- **Install** exactly what `uv.lock` resolves for the `tellurium` and `biogears` extras (`uv export --frozen`, then
+  `uv pip install`, then this package `--no-deps`): the lock carries `[tool.uv] override-dependencies`, which pip
+  would ignore. One layer installs into the base's `/opt/venv` in place, so the base's venv is not shipped twice and
+  uv replaces every base package the lock resolves differently, up or down: with the current base, 24 packages, of
+  which process-bigraph (1.11.1 to 1.11.2) and viva-superpowers go up and 22 go down (for example certifi, pandas,
+  pydantic, viva-emitters), so viva-biogears runs on the lock's versions rather than those its image was tested with
+  (the BioGears trial checks it). uv and the source are mounted for that step only; the base has no git, so
+  the step installs git and ca-certificates and removes them afterwards (installing them updates the base's
+  `libssl3t64` to its current Ubuntu patch). The export stays in the image at `/opt/simulation-core/requirements.txt`
+  for the venv check. pybiogears is not in the lock, so the base's native build is kept. libroadrunner's wheel needs
+  `libpython3.12.so.1.0`, which the base's python3 does not install, so the step adds `libpython3.12t64` at the
+  version of the base's `python3.12`. Ubuntu's archive keeps only the newest version, so once Ubuntu updates
+  python3.12 the build fails, with a message saying so, until the base is rebuilt (open question 6). The layer adds
+  0.86 GB to the base's 1.37 GB (uncompressed layer sizes, `docker history`).
+- **vivarium-workbench** is a base dependency of this repo, so it is in the image, and the runner's `allocate_core()`
+  imports it while discovering installed packages. It stays (Alex, 2 Dec 2026): it is a declared dependency, nothing
+  in the image breaks, and the trial documents are made with its own compose-api export
+  (`vivarium_workbench.lib.remote_run_compose`), the path a workbench submission takes. viva-biogears' image, which
+  has no such dependency, checks that the workbench is absent; this one does not.
 - **Entrypoint**: inherited from the base. It `exec`s compose-api's runner (vendored at compose-api 0.7.110) with its
   arguments, and the runner answers `run <doc> -o <dir> -n <t>`. Because the runner is PID 1, a job stopped with
   SIGTERM keeps its rows so far when `COMPOSE_CHECKPOINT_SECONDS` is above 0 (with 0 nothing is kept); this layer
-  must not wrap it in another shell. The base sets no `COMPOSE_RUNNER_TYPES`. Set it only if the runner needs this package's type tables, to
-  `viva_simulation_core...:<table>` (to be determined by reading `viva_simulation_core/core.py::build_core`).
-- **Not in scope for the trial image:** the neural-surrogate (torch) tier and tellurium/copasi extras unless the
-  first composite needs them; the trial composite is the BioGears sepsis one (`biogears_sepsis`/the
-  `biogears-sbml-sepsis` comparison), which this repo's README says needs the real engine.
+  must not wrap it in another shell. The base sets no `COMPOSE_RUNNER_TYPES`, and this layer needs none: the
+  runner's plain `allocate_core()` resolves this package's classes from the installed package (open question 2).
+- **Trial documents** (Alex, 2 Dec 2026; open question 1): no composite of this package runs BioGears itself
+  (`sepsis_sbml`, `sepsis_cosim` and `sepsis_hybrid` run on Tellurium; `sepsis_engine` only wraps viva-biogears'
+  `biogears_sepsis`), so a BioGears-only trial would contain no class of this package. The trials are `sepsis_cosim`
+  (the Tellurium sepsis physiology in closed loop with this package's `AntibioticControllerProcess`, so the image has
+  the `tellurium` extra) and a short `biogears_sepsis` run, which checks the base still works on this image's
+  process-bigraph. Each is an `.omex` made by the workbench's export: the document plus the SBML model it names, under
+  its bare name, which the runner points at the unpacked file. The neural-surrogate (torch) tier and copasi are not in
+  the image.
 
 ## Tests (real engine, no mocks)
 
 `.github/workflows/compose-image.yml` (new; the existing template-generated `build-and-push.yml` stays as is and keeps
 building the workbench image):
 
-1. Build the image; run a short real sepsis composite through the entrypoint in docker and check finite, sensible
-   vitals in `results_*.pber`.
-2. Run the exact compose-api job contract with `apptainer run --compat --bind exp:/experiment`, same assertion, and
-   stop a run with SIGTERM to check it keeps its rows (as viva-biogears' `compose-image.yml` does).
-3. Pin-coupling check above.
-4. Push `:sha-<short>` after 1 to 3 pass on main; print the digest in the job summary.
+1. Pin coupling: the base's revision and pybiogears labels equal `[tool.simulation-core.biogears]`.
+2. Build the image; `docker/check_venv.py` checks, inside it, that every package the lock resolves for the image is
+   installed at its locked version (git packages at their locked commit), each only once, and that this package is a
+   regular install whose sepsis model files (#50) are in site-packages; then `pip check`.
+3. As a non-root user in docker, make both trial archives (`docker/make_document.py`) and run them through the
+   entrypoint; `docker/check_results.py` checks the physiology: the run advanced, values are finite, MAP is a living
+   pressure, in `sepsis_cosim` the controller acted, and a full run reached the requested end time. The documents
+   are built, as in the workbench, from the checkout's package, so the checkout's SBML travels in the archive.
+4. The exact compose-api job contract with `apptainer run --compat --workdir --bind exp:/experiment`, same checks, and
+   a BioGears run stopped with SIGTERM keeps its rows (as viva-biogears' `compose-image.yml` does).
+5. On main, push `:sha-<short>` and `:latest` after 1 to 4 pass; print the digest in the job summary.
 
-Proves: the image answers the contract and the real engine runs in a read-only container. Leaves unproven: behaviour
+Proves: the image answers the contract, as a non-root user in docker and under apptainer `--compat` (a read-only
+image with a writable tmpfs), and the real engines run in it. Leaves unproven: behaviour
 on compose-api's cluster, which only a real submission shows.
 
 ## Handoff to compose-api
@@ -85,20 +111,21 @@ digest as a version (`compose-api environments create`, then `environments defau
 [praenora-runtime-pyenv](https://github.com/INFLECT-Praenora/praenora-runtime-pyenv) does not use this image, and
 this image does not use it. They are two independent ways to ship this repository:
 
-- pyenv takes this repo as a git submodule (`external/inflect-sim-core`, pinned at `9a10a27`, 9 commits behind
-  `main`) and builds, with CMake, a relocatable CPython 3.12 bundle (a directory or archive, not a container) for
-  the Praenora runtime. It published v0.1.0 (Linux x86-64, macOS arm64 and Windows x86-64 bundles) on
-  2026-11-25; its README says the Praenora runtime does not consume the bundles yet.
+- pyenv takes this repo as a git submodule (`external/inflect-sim-core`, pinned at `9a10a27`, from before #43) and
+  builds, with CMake, a relocatable CPython 3.12 bundle (a directory or archive, not a container) for the Praenora
+  runtime. It published v0.1.0 (Linux x86-64, macOS arm64 and Windows x86-64 bundles) on 2026-11-25; its README says
+  the Praenora runtime does not consume the bundles yet.
 - This image layers this repo on viva-biogears' compose-api base image, for compose-api's runner.
 
 What they share is the BioGears pin coupling: viva-biogears and pybiogears must match, or the engine returns NaN
 (pyenv's [`docs/upstreams.md`](https://github.com/INFLECT-Praenora/praenora-runtime-pyenv/blob/main/docs/upstreams.md#biogears)
 says the same). pyenv has no viva-biogears pin of its own: its `uv.lock` takes viva-biogears from this repo's
-`biogears` extra (today `8d02019`, 0.1.0), and it builds pybiogears from its own submodule at `01db2ef`, the commit
-viva-biogears 0.1.2 (`f114631`), like 0.1.1, pins in its `engine` extra. So the bump this layer starts with (`8d02019`
-to `f114631`) also moves pyenv's viva-biogears and keeps its pair matched, as long as this repo pins plain
-`viva-biogears` (not `viva-biogears[engine]`, which would add a second pybiogears source). When pyenv moves its
-submodule to a commit that includes the bump, its build stops (first `uv lock --check` at configuration, then the
+`biogears` extra (`8d02019`, 0.1.0, at its submodule commit; `f114631`, 0.1.2, on `main` since #43), and it builds
+pybiogears from its own submodule at `01db2ef`, the commit viva-biogears 0.1.2, like 0.1.1, pins in its `engine` extra.
+So #43's bump (`8d02019` to `f114631`) also moves pyenv's viva-biogears when it takes it, and keeps its pair
+matched, as long as this repo pins plain `viva-biogears` (not `viva-biogears[engine]`, which would add a second
+pybiogears source). When pyenv moves its
+submodule to a commit that includes #43, its build stops (first `uv lock --check` at configuration, then the
 bundle step's `PRAENORA_PYENV_EXPECTED_VERSIONS`, which lists `viva-biogears=0.1.0`, in
 [`cmake/PraenoraPyenvVersions.cmake`](https://github.com/INFLECT-Praenora/praenora-runtime-pyenv/blob/main/cmake/PraenoraPyenvVersions.cmake))
 until its maintainers re-lock and record 0.1.2, as those checks are meant to.
@@ -107,16 +134,22 @@ Whether this image should instead be built from the pyenv bundle is not decided 
 
 ## Open questions
 
-1. Which composite is the trial: the BioGears sepsis one, or a smaller one (a fast first proof before any 48 h run)?
-2. Does `build_core()` register everything the trial document needs, or does the runner need
-   `COMPOSE_RUNNER_TYPES`? (Answered by the contract test.)
-3. Ghcr push rights for this repo's Actions under `inflect-praenora` (package Actions access).
-4. The existing `build-and-push.yml` is generated from viva-template and must not be edited by hand; the new
-   workflow carries no template stamp, as viva-pde-particle's does.
+1. Which composite is the trial? **Answered:** `sepsis_cosim` plus a short `biogears_sepsis` run (above).
+2. Does the runner need `COMPOSE_RUNNER_TYPES` to find this package's classes? **No.** Both trial documents name
+   their classes `local:<module>.<Class>`, and the runner's plain `allocate_core()` resolves them from the installed
+   package (local linux/amd64 build, docker, non-root; the workflow repeats it in docker and apptainer on each build).
+3. Ghcr push rights for this repo's Actions under `inflect-praenora` (package Actions access), not yet shown: the
+   org has no container package and `build-and-push.yml` has never pushed. The first push creates the package
+   private, and compose-api's cluster must be able to pull it, so on that push the package needs public visibility
+   (or a pull credential on the cluster).
+4. The existing `build-and-push.yml` is generated from viva-template and must not be edited by hand. **Settled:** the
+   new workflow is separate and carries no template stamp, as viva-pde-particle's does.
 5. Does the runner work on the `process-bigraph` this repo requires (>= 1.11.2) after it replaces the base's 1.11.1,
-   and on the `bigraph-schema` the image ends up with (base 1.8.3; viva-biogears 0.1.2 caps it below 1.8.4), or
-   must this repo accept the base's versions in the image? (Answered by the contract test.) Partial evidence:
-   praenora-runtime-pyenv's v0.1.0 bundles hold `process-bigraph` 1.11.2 with `bigraph-schema` 1.8.3 (with
-   simulation-core `9a10a27` and viva-biogears 0.1.0), and its release build passed its checks, including a
-   simulation with each default engine, on Linux x86-64 and macOS arm64; that does not exercise compose-api's
-   runner.
+   and on the base's `bigraph-schema` 1.8.3 (viva-biogears 0.1.2 caps it below 1.8.4)? **Yes:** both trials run on
+   process-bigraph 1.11.2 and bigraph-schema 1.8.3 (local linux/amd64 build, docker; the workflow checks the venv
+   against the lock and repeats the trials in docker and apptainer on each build). Earlier, partial evidence:
+   praenora-runtime-pyenv's v0.1.0 bundles hold the same pair, and its release build ran a simulation with each
+   default engine, without compose-api's runner.
+6. `libpython3.12t64` belongs in viva-biogears' base image, installed in the same step as its `python3` so the two
+   always match; this layer then needs no apt version pin and does not break when Ubuntu updates python3.12. Not
+   raised with viva-biogears yet.
