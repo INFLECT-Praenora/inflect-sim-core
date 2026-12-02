@@ -73,7 +73,7 @@ julia  = ["viva-julia-diffeqs @ git+https://github.com/vivarium-collective/viva-
 impulse = ["viva-impulse @ git+https://github.com/vivarium-collective/viva-impulse@dfc6c86d85d7aba746b256ad4296ef3f0005b972"]
 
 # pysces / amici — the ODE-category engines simulate() delegates to for engine="pysces"/"amici".
-pysces = ["viva-pysces @ git+https://github.com/vivarium-collective/viva-pysces@c8f5bab947c205225d84b956cc039c17f5ad18ef"]
+pysces = ["viva-pysces @ git+https://github.com/vivarium-collective/viva-pysces@1080301577da58b859d738cff088f02248e37e67"]
 amici  = ["viva-amici @ git+https://github.com/vivarium-collective/viva-amici@42ce5bcb87ff2437d4e34ca0a5076e37edde4ba0"]
 # models-db — the curated INFLECT model database; enables simulate("<slug>").
 models-db = ["inflect-models-db @ git+https://github.com/INFLECT-Praenora/inflect-models-db@a2270ef972b90758dfa8e1ad2b7cafcb4832dffc"]
