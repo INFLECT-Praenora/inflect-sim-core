@@ -52,3 +52,6 @@ examples/nextflow/sepsis_summary.tsv
 
 # generated pysces run artifacts
 pysces_models/
+
+# the wheel's copy of the sepsis model files (pyproject force-include); never in a checkout
+viva_simulation_core/composites/_data/
