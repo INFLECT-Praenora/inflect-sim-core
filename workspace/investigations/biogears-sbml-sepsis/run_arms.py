@@ -5,7 +5,7 @@
                      [--interval-s 60] [--out DIR] [--log-every-h 1] [--no-resume]
   python run_arms.py analyze --severity {1,3} [--out DIR]
 
-Default --out: studies/02-mild-infection/out (severity 1), studies/03-severe-infection/out (3).
+Default --out: studies/02-ensembles/out (gitignored), for both severities.
 Infection is seeded at t=0 on both sides. Outputs in <out>:
   <engine>-sev<S>.json              {meta, samples:[{time,<9 obs>}...]}  (checkpointed at each progress line)
   <engine>-sev<S>.milestones.json   extract_milestones() of the arm
@@ -26,11 +26,9 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-OUT_BY_SEV = {1: HERE / 'studies/02-mild-infection/out', 3: HERE / 'studies/03-severe-infection/out'}
-
-
-def default_out(sev):
-    return OUT_BY_SEV.get(sev, HERE / 'out')
+# Study 02-ensembles owns these arms (its data/ holds their committed milestones). One dir
+# serves both severities: every output file name carries its engine and severity.
+DEFAULT_OUT = HERE / 'studies/02-ensembles/out'
 
 
 def arm_paths(out: Path, engine: str, sev: int):
@@ -230,7 +228,7 @@ def main(argv=None):
         ap.add_argument('--severity', type=int, required=True, choices=[1, 3])
         ap.add_argument('--out', type=Path)
         a = ap.parse_args(argv[1:])
-        analyze(a.severity, a.out or default_out(a.severity))
+        analyze(a.severity, a.out or DEFAULT_OUT)
         return
     ap = argparse.ArgumentParser()
     ap.add_argument('--engine', required=True, choices=['engine', 'sbml'])
@@ -241,7 +239,7 @@ def main(argv=None):
     ap.add_argument('--log-every-h', type=float, default=1.0)
     ap.add_argument('--no-resume', action='store_true')
     a = ap.parse_args(argv)
-    run_arm(a.engine, a.severity, a.horizon_hours, a.interval_s, a.out or default_out(a.severity),
+    run_arm(a.engine, a.severity, a.horizon_hours, a.interval_s, a.out or DEFAULT_OUT,
             a.log_every_h, not a.no_resume)
 
 
