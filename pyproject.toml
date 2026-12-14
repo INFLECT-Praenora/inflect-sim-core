@@ -62,7 +62,7 @@ tellurium = ["viva-tellurium @ git+https://github.com/vivarium-collective/viva-t
 copasi    = ["viva-copasi @ git+https://github.com/vivarium-collective/viva-copasi.git@aa612b6c9b4b163c9b07c76ceb901679e36a4df5"]
 biogears  = ["viva-biogears @ git+https://github.com/vivarium-collective/viva-biogears@f11463111dfbd96c2317d5a1ef2b4cbabcd9b949"]
 surrogate = ["viva-torch @ git+https://github.com/vivarium-collective/viva-torch@bf1ebcca8bfa9f83b8d79ae0b4438a75376b59b5"]
-rust      = ["viva-core @ git+https://github.com/vivarium-collective/viva-core@154d94c2f30050715e87aa89af2b93b04d5f77b7"]
+rust      = ["viva-core @ git+https://github.com/vivarium-collective/viva-rust-core@154d94c2f30050715e87aa89af2b93b04d5f77b7"]
 # julia — DifferentialEquations.jl via juliacall (JuliaDiffEqProcess). Heavy: juliacall
 # downloads a private Julia + precompiles the Julia stack on first import, and that
 # native runtime can conflict with other native simulator libs (COPASI/roadrunner) in
