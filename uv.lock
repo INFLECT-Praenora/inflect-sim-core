@@ -1,15 +1,15 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and sys_platform == 'emscripten'",
     "python_full_version >= '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
-    "python_full_version < '3.13' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
-    "python_full_version < '3.13' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.13' and sys_platform == 'win32'",
+    "python_full_version < '3.13' and sys_platform == 'emscripten'",
     "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
@@ -3673,7 +3673,7 @@ requires-dist = [
     { name = "viva-amici", marker = "extra == 'amici'", git = "https://github.com/vivarium-collective/viva-amici?rev=42ce5bcb87ff2437d4e34ca0a5076e37edde4ba0" },
     { name = "viva-biogears", marker = "extra == 'biogears'", git = "https://github.com/vivarium-collective/viva-biogears?rev=f11463111dfbd96c2317d5a1ef2b4cbabcd9b949" },
     { name = "viva-copasi", marker = "extra == 'copasi'", git = "https://github.com/vivarium-collective/viva-copasi.git?rev=aa612b6c9b4b163c9b07c76ceb901679e36a4df5" },
-    { name = "viva-core", marker = "extra == 'rust'", git = "https://github.com/vivarium-collective/viva-core?rev=154d94c2f30050715e87aa89af2b93b04d5f77b7" },
+    { name = "viva-core", marker = "extra == 'rust'", git = "https://github.com/vivarium-collective/viva-rust-core?rev=154d94c2f30050715e87aa89af2b93b04d5f77b7" },
     { name = "viva-emitters" },
     { name = "viva-impulse", marker = "extra == 'impulse'", git = "https://github.com/vivarium-collective/viva-impulse?rev=dfc6c86d85d7aba746b256ad4296ef3f0005b972" },
     { name = "viva-julia-diffeqs", marker = "extra == 'julia'", git = "https://github.com/vivarium-collective/viva-julia-diffeqs?rev=1d016ce705fc4a76760904eeac3096f1d5da273e" },
@@ -4233,7 +4233,7 @@ dependencies = [
 [[package]]
 name = "viva-core"
 version = "0.1.0"
-source = { git = "https://github.com/vivarium-collective/viva-core?rev=154d94c2f30050715e87aa89af2b93b04d5f77b7#154d94c2f30050715e87aa89af2b93b04d5f77b7" }
+source = { git = "https://github.com/vivarium-collective/viva-rust-core?rev=154d94c2f30050715e87aa89af2b93b04d5f77b7#154d94c2f30050715e87aa89af2b93b04d5f77b7" }
 
 [[package]]
 name = "viva-discovery-engine"
