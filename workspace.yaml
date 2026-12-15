@@ -28,7 +28,7 @@ imports:
     source: "git+https://github.com/vivarium-collective/viva-tellurium"
     ref: "7490aa2d6973f130553882bc06c338264a4c89bd"
     mode: reference
-    description: "Tellurium / roadrunner engine — exact SBML (CVODE). Optional extra: tellurium."
+    description: "Tellurium / roadrunner engine — exact SBML (CVODE). The default engine, a base dependency (installed by default)."
   viva-pysces:
     source: "git+https://github.com/vivarium-collective/viva-pysces"
     ref: "1080301577da58b859d738cff088f02248e37e67"

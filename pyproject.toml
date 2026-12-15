@@ -39,11 +39,14 @@ dependencies = [
     "rich",
     # ApiCallStep POSTs the current state to a served or remote model.
     "requests",
-    # NOTE: the simulation ENGINES (tellurium, copasi, biogears, surrogate/torch,
-    # rust/viva-core) are OPTIONAL — see [project.optional-dependencies] below.
-    # A bare install is framework + workbench + CLI only; pick the engine(s) you
-    # want. Engine imports are lazy + guarded, so importing this package and
-    # rendering studies/reports works with zero engines installed.
+    # Tellurium is the DEFAULT engine (SimulationRequest.engine) and the one engine a
+    # bare `pip install simulation-core` brings, so the default simulate() path works
+    # out of the box. An @<sha> pin, same ref as the override + workspace.yaml import.
+    # Every OTHER engine (copasi, biogears, surrogate/torch, rust, julia, impulse,
+    # pysces, amici) stays OPTIONAL — see [project.optional-dependencies] below; pick
+    # the ones you want. Engine imports are lazy + guarded, so importing this package
+    # (and rendering studies/reports) still works even with no engine resolvable.
+    "viva-tellurium @ git+https://github.com/vivarium-collective/viva-tellurium@7490aa2d6973f130553882bc06c338264a4c89bd",
 ]
 
 [project.optional-dependencies]
@@ -58,7 +61,10 @@ serve = ["starlette", "uvicorn[standard]"]
 # resolves. Engine imports in this package are lazy + guarded (see
 # viva_simulation_core.engines): a missing engine raises EngineNotInstalled with
 # the exact extra to install, never an ImportError at `import` time.
-tellurium = ["viva-tellurium @ git+https://github.com/vivarium-collective/viva-tellurium@7490aa2d6973f130553882bc06c338264a4c89bd"]
+# tellurium is a BASE dependency now (the default engine, installed by default — see
+# [project.dependencies]). This extra is kept as a no-op alias so `simulation-core
+# [tellurium]` and the `sbml` / `all` bundles below still resolve.
+tellurium = []
 copasi    = ["viva-copasi @ git+https://github.com/vivarium-collective/viva-copasi.git@aa612b6c9b4b163c9b07c76ceb901679e36a4df5"]
 biogears  = ["viva-biogears @ git+https://github.com/vivarium-collective/viva-biogears@62fc86f4adc87079b5fd0f7a996450210935c219"]
 surrogate = ["viva-torch @ git+https://github.com/vivarium-collective/viva-torch@bf1ebcca8bfa9f83b8d79ae0b4438a75376b59b5"]
