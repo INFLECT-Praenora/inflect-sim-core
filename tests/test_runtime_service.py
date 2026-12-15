@@ -163,3 +163,42 @@ def test_simulate_runs_and_returns_verification(client):
     assert body["engine"] == "tellurium"
     assert "S1" in body["results"] and "time" in body["results"]
     assert body["verification"]["ran"] and body["verification"]["finite"]
+
+
+def test_ensemble_empty_members_is_422(client, tmp_path):
+    r = client.post("/simulate_ensemble", json={"members": [], "out_uri": str(tmp_path / "e.zarr")})
+    assert r.status_code == 422, r.text
+    assert r.json()["error"]
+
+
+def test_ensemble_missing_members_or_out_uri_is_400(client, tmp_path):
+    assert client.post("/simulate_ensemble", json={"out_uri": str(tmp_path / "e.zarr")}).status_code == 400
+    r = client.post("/simulate_ensemble", json={"members": [{"model": _DECAY}]})
+    assert r.status_code == 400 and "out_uri" in r.json()["error"]
+
+
+def test_ensemble_non_json_is_400(client):
+    assert client.post("/simulate_ensemble", content=b"nope").status_code == 400
+
+
+def test_ensemble_member_path_model_is_422(client, tmp_path):
+    r = client.post("/simulate_ensemble", json={
+        "members": [{"model": _DECAY}, {"model": "/etc/passwd"}],
+        "out_uri": str(tmp_path / "e.zarr")})
+    assert r.status_code == 422, r.text
+    assert "does not read files" in r.json()["error"]
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not _HAS_ROADRUNNER, reason="roadrunner not installed")
+def test_ensemble_runs_and_writes_zarr(client, tmp_path):
+    out = tmp_path / "ens.zarr"
+    r = client.post("/simulate_ensemble", json={
+        "members": [{"model": _DECAY, "parameters": {"k": 0.1}},
+                    {"model": _DECAY, "parameters": {"k": 0.2}}],
+        "out_uri": str(out), "engine": "tellurium", "duration": 10, "interval": 1.0,
+        "observables": ["S1", "S2"], "bogus": 1,
+    })
+    assert r.status_code == 200, r.text
+    assert r.json()["n_members"] == 2
+    assert out.exists()
