@@ -14,6 +14,7 @@ resolution-markers = [
 overrides = [
     { name = "bigraph-schema", specifier = ">=1.9.1" },
     { name = "engine-core", git = "https://github.com/vivarium-collective/engine-core.git?rev=161b42a3add84468a673dd620972bb1e610f1978" },
+    { name = "libroadrunner", specifier = ">=2.12.0" },
     { name = "viva-basic-processes", git = "https://github.com/vivarium-collective/viva-basic-processes.git?rev=6df549394fbbc1a513acf0b2fbcde731ec6024d2" },
     { name = "viva-superpowers", extras = ["evaluator"], git = "https://github.com/vivarium-collective/viva-superpowers.git?rev=18caf52de58197094acb6a031da13cd4b30cf698" },
     { name = "viva-tellurium", git = "https://github.com/vivarium-collective/viva-tellurium?rev=7490aa2d6973f130553882bc06c338264a4c89bd" },
@@ -1040,20 +1041,16 @@ wheels = [
 
 [[package]]
 name = "libroadrunner"
-version = "2.11.0"
+version = "2.12.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d7/7d/c631e0f04bf1195c6dfca93b91f11db12cc0e0dee9a456df01c53bdc93ec/libroadrunner-2.11.0-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:50c286be19ea4aee53db6ed359b0fd87738a2661c170bb07832c2186f010108d", size = 34264862, upload-time = "2026-10-21T20:52:22.058Z" },
-    { url = "https://files.pythonhosted.org/packages/88/15/f143bb61bbf27532dfee01799dc5418fad9b0f9390cf2e9be39441cf74c4/libroadrunner-2.11.0-cp312-cp312-macosx_15_0_x86_64.whl", hash = "sha256:5ab524c8964200d482f068bda44d446c555e4d7d0278e872d2927e4a54b05854", size = 36670198, upload-time = "2026-10-21T20:52:25.553Z" },
-    { url = "https://files.pythonhosted.org/packages/41/21/1e556f8cdd74a2fcfa8c8287c3dd8141be260594d7ed38968af7f452bc2f/libroadrunner-2.11.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:bc8736c90bdfaa98d52311bdda6a133aaaa919085473e0b6d4ae59984dd236be", size = 50798266, upload-time = "2026-10-21T20:52:28.608Z" },
-    { url = "https://files.pythonhosted.org/packages/a2/16/93b747fda29dd15171832a595f9145d1292528a865cc3156670f99d8c94f/libroadrunner-2.11.0-cp312-cp312-win_amd64.whl", hash = "sha256:5713ac61d37556853c433c3ef285108b5860539ed1773770be9f0ecf83823632", size = 25092542, upload-time = "2026-10-21T20:52:31.721Z" },
-    { url = "https://files.pythonhosted.org/packages/1d/5f/0c220c0490cfbaa37626af9c166a261310fafa2a60902d7af0f603637edd/libroadrunner-2.11.0-cp313-cp313-macosx_14_0_arm64.whl", hash = "sha256:8dcca85b111242e50c0c892ab20059a0abf7a4bd8c8dc830fe4f969d91a8aafe", size = 34248134, upload-time = "2026-10-21T20:52:34.516Z" },
-    { url = "https://files.pythonhosted.org/packages/85/4d/ad36c7b94ac7d481a511baa6e0c473e2f8b188f16a9873df4c3f38d00933/libroadrunner-2.11.0-cp313-cp313-macosx_15_0_x86_64.whl", hash = "sha256:7ecf2e64d8f2788d2354d0b75fbfc479abbdec8b7704b58f99cfb5fb50a44d04", size = 36669042, upload-time = "2026-10-21T20:52:37.429Z" },
-    { url = "https://files.pythonhosted.org/packages/71/11/73cf8e5e5e412d6be4aa1097eb1a148c741237cb3b6f66338ebfe7271ada/libroadrunner-2.11.0-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:067f4807644f77811d076823d1b463e4ebfc318c76b3b1a975fea39884dc1697", size = 50797625, upload-time = "2026-10-21T20:52:40.377Z" },
-    { url = "https://files.pythonhosted.org/packages/41/44/9d68deb109ddf702bc94d37fcd3940f2346627744f944204fce4cfa7f63c/libroadrunner-2.11.0-cp313-cp313-win_amd64.whl", hash = "sha256:b50cd9dfdf87ee06ddfd7dc4ae56187a25b89daed3ed8150b8f86ce595ab76d9", size = 24438797, upload-time = "2026-10-21T20:52:42.984Z" },
+    { url = "https://files.pythonhosted.org/packages/75/e1/73694f3bfc8df0e7cbb0cf6a46a8b2b54161691877a7215e21a1bf190b65/libroadrunner-2.12.0-cp310-abi3-macosx_15_0_arm64.whl", hash = "sha256:e280755b2835e5371d0c99fb8320ce14896b711f3b40991778e570ead26ad367", size = 48197999, upload-time = "2026-12-08T03:44:54.417Z" },
+    { url = "https://files.pythonhosted.org/packages/98/40/c7544befdbc059b391c0b6094e30fd3bf41a221db7215b3d5a733c60b1f0/libroadrunner-2.12.0-cp310-abi3-macosx_15_0_x86_64.whl", hash = "sha256:52e5a141943c976c401d5e1ad4c297f6bfaacf17a9c34865f1286e9276db449b", size = 57402482, upload-time = "2026-12-08T03:45:00.453Z" },
+    { url = "https://files.pythonhosted.org/packages/e6/19/215990664717722a0bf47c6de8a18055631727eb82047a63b908bc07d1b5/libroadrunner-2.12.0-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:7a883e1d7c55cc478f342fbcd5f1c71a2e42ee7b9efd2f5344a901cd9e1fb5af", size = 74263030, upload-time = "2026-12-08T03:45:05.342Z" },
+    { url = "https://files.pythonhosted.org/packages/a3/a3/aa94b3405336c70ab05068d1b44f18fa17895fc7030cafbeb9f9e882f883/libroadrunner-2.12.0-cp310-abi3-win_amd64.whl", hash = "sha256:a190fa6e3d48aa8d0b859083c2ed6323911681c1dca83f40828e9351825985fa", size = 38008506, upload-time = "2026-12-08T03:45:08.818Z" },
 ]
 
 [[package]]

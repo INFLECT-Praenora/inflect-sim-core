@@ -154,6 +154,12 @@ override-dependencies = [
   # here (not re-pinning biogears) keeps the delicate native pybiogears pairing
   # untouched; biogears-under-1.9.x is verified separately by running it.
   "bigraph-schema>=1.9.1",
+  # libroadrunner arrives transitively through viva-tellurium, which requires a
+  # bare `libroadrunner` (no floor), so the lock stayed on 2.11.0. Force the graph
+  # up to the current PyPI release 2.12.0, which carries the INFLECT team's recent
+  # roadrunner fixes (notably SBML event-trigger handling). A PyPI version floor,
+  # not a git/develop source — no custom index, no source build.
+  "libroadrunner>=2.12.0",
   "viva-tellurium @ git+https://github.com/vivarium-collective/viva-tellurium@7490aa2d6973f130553882bc06c338264a4c89bd",
   "viva-superpowers[evaluator] @ git+https://github.com/vivarium-collective/viva-superpowers.git@18caf52de58197094acb6a031da13cd4b30cf698",
   "viva-basic-processes @ git+https://github.com/vivarium-collective/viva-basic-processes.git@6df549394fbbc1a513acf0b2fbcde731ec6024d2",
