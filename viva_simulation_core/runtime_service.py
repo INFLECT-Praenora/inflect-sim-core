@@ -6,7 +6,10 @@ through the one ``simulate()`` contract over a single HTTP contract, instead of
 wiring a bespoke python service per module. One ASGI app:
 
     GET  /health   -> {"ok", "engines_available", "engines_applicable_sbml"}
-    GET  /catalog  -> the registered modules (name, kind, config_schema)
+    GET  /catalog  -> {"modules": [process/step classes], "models": [runnable models]}
+                      ``models`` lists the exact ``model`` strings /simulate accepts
+                      (composite ids + curated slugs) — the host's discovery surface;
+                      ``modules`` are composition building blocks, not runnable models.
     POST /simulate -> run a module through simulate(); returns the SimulationResult
                       (results + VerificationReport) as JSON
 
@@ -51,6 +54,40 @@ def _to_jsonable(obj: Any) -> Any:
     return obj
 
 
+def _runnable_models(core: Any = None) -> list:
+    """The models ``/simulate`` can actually run, each with the exact ``model``
+    string to pass — every registered **composite** id plus every curated
+    **inflect-models-db** slug. This is the discovery surface a host runtime (the
+    Praenora simulation provider) reads to know what it can simulate; the process /
+    step classes under ``/catalog``'s ``modules`` are composition building blocks,
+    NOT runnable models. Best-effort: never raises (a missing registry / no
+    models-db yields fewer entries, not an error)."""
+    models: list = []
+    try:
+        # Importing the composites package registers every @composite_generator;
+        # build_core() also chains the workspace's imports. Either way the registry
+        # is populated before we read it.
+        import viva_simulation_core.composites  # noqa: F401 — registration side effect
+        from process_bigraph.composite_generator import _REGISTRY
+
+        for cid in sorted(_REGISTRY):
+            # Curated models are registered as a modelsdb_* composite too; surface
+            # them once, under their user-facing slug (below), not this internal id.
+            if "modelsdb_" in cid or cid.startswith("inflect_models_db."):
+                continue
+            models.append({"model": cid, "kind": "composite", "name": cid.rsplit(".", 1)[-1]})
+    except Exception:  # noqa: BLE001
+        _log.debug("could not enumerate composites for /catalog", exc_info=True)
+    try:
+        from .models_db import list_models
+
+        for slug in sorted(list_models()):
+            models.append({"model": slug, "kind": "curated-model", "source": "inflect-models-db"})
+    except Exception:  # noqa: BLE001
+        _log.debug("could not enumerate curated slugs for /catalog", exc_info=True)
+    return models
+
+
 def _json_safe(obj: Any) -> Any:
     """JSON has no NaN/inf (Starlette's encoder refuses them): send a non-finite float as null.
     The verification's ``finite`` flag still says the run produced one."""
@@ -86,7 +123,13 @@ def runtime_app() -> Any:
 
     async def _catalog(request):
         from .orchestration import catalog
-        return JSONResponse({"modules": [_to_jsonable(m) for m in catalog()]})
+        # `modules` = process/step classes (composition building blocks).
+        # `models`  = what you can actually pass as /simulate's `model` (composite
+        #             ids + curated slugs) — the host runtime's discovery surface.
+        return JSONResponse({
+            "modules": [_to_jsonable(m) for m in catalog()],
+            "models": _runnable_models(),
+        })
 
     async def _simulate(request):
         from .contract import simulate, SimulationFailed, _looks_like_path

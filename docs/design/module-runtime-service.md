@@ -23,7 +23,7 @@ through **one** contract:
 | Route | | |
 |---|---|---|
 | `GET /health` | liveness + capability | `{ok, engines_available, engines_applicable_sbml}` |
-| `GET /catalog` | the registered modules | `{modules: [{name, kind, address}, …]}` (from `catalog()`) |
+| `GET /catalog` | building blocks **and** runnable models | `{modules: [{name, kind, address}, …], models: [{model, kind, …}, …]}` |
 | `POST /simulate` | run a module | `SimulationResult` JSON: `{results, engine, wall_s, verification, provenance}` |
 
 `POST /simulate` body (only `model` is required; the rest mirror
@@ -35,6 +35,32 @@ through **one** contract:
  "duration": 7200, "interval": 60, "observables": ["MAP", "SVR"],
  "parameters": {}, "scenario": "aseptic-death", "model_format": "antimony"}
 ```
+
+**`GET /catalog` has two lists, deliberately distinct.** `modules` are the registered
+process / step **classes** — composition building blocks, *not* runnable on their own.
+`models` are what you can actually pass as `/simulate`'s `model`: every registered
+**composite** id (its full dotted string, e.g.
+`viva_simulation_core.composites.sepsis_sbml.sepsis_sbml`) plus every curated
+**inflect-models-db** slug (its user-facing form, e.g. `reynolds-2006-acute-inflammation`;
+the internal `modelsdb_*` composite is not double-listed). This is the **discovery
+surface a host runtime reads to know what it can simulate** — a Praenora simulation
+provider calls `GET /catalog` → `models[].model` → `POST /simulate {model}`, with no
+out-of-band knowledge of the workspace's ids.
+
+## How a Praenora `praenora.simulation` provider consumes this
+
+A Praenora provider/module is a **native C-ABI `.so`** (the module-manifest schema has
+`abi` / `library` / `platform`, no Python entry point), so the host side is C++ regardless.
+It reaches this service two equivalent ways, both over the `simulate()` contract this file
+defines:
+- **In-process (what the pyenv is for):** the provider embeds `praenora-runtime-pyenv`'s
+  CPython — which already bundles `viva_simulation_core` — and calls `simulate()` /
+  `runtime_app()` directly. No socket.
+- **Over HTTP:** the provider forwards `praenora.simulation@0.simulate` to this app's
+  `POST /simulate` (discovering models via `GET /catalog`).
+Either way, **this app is the complete sim-core side**: a provider needs no sim-core
+knowledge beyond these three routes. The native `.so` is the only remaining piece and
+belongs to the praenora-runtime side.
 
 `model` is read exactly as `simulate()` reads it (dotted id → registered
 composite; a bare string that is a curated slug → the card; otherwise SBML /
