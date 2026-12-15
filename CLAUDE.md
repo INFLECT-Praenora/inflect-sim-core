@@ -124,10 +124,13 @@ persistence: `docs/design/module-runtime-service.md`. Tests: `tests/test_runtime
 `runs.db`, run scripts); many shared run/figure scripts sit at the investigation level (e.g.
 `biogears-sbml-sepsis/run_arms.py`, `make_*.py`). `workspace.yaml` `layout.studies` and `layout.composites`
 point at directories that do not exist. `tests/investigation/` (no orphans, every declared primary viz on disk)
-is hardcoded to `biogears-sbml-sepsis`; `simulation-core-contract` is not covered. `workspace.yaml` forces
-`runtime.default_emitter: sqlite` because the zarr emitter truncated interval-chunked SBML runs. Edit studies
-through the `/viva-*` skills (`/viva-study`, `/viva-investigation`, `/viva-run`, `/viva-report`), not by
-hand.
+is hardcoded to `biogears-sbml-sepsis`; `simulation-core-contract` is not covered. `workspace.yaml` sets
+`runtime.default_emitter: xarray` (the zarr-via-xarray emitter); the earlier size-3 async-buffer truncation
+that forced sqlite was fixed upstream and no longer reproduces at `viva-emitters >= 0.4.8` (base dep now pins
+`viva-emitters[xarray]>=0.4.8`; `tests/test_default_emitter.py` drives short runs through the real
+`composite.run` path and asserts every tick is kept). The framework still falls back to sqlite if a store ever
+lands data-less. Edit studies through the `/viva-*` skills (`/viva-study`, `/viva-investigation`, `/viva-run`,
+`/viva-report`), not by hand.
 
 ## Invariants
 
