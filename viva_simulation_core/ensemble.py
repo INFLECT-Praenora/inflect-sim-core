@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import time
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -202,11 +204,18 @@ def simulate_ensemble(members: list, request: EnsembleRequest | None = None, *,
 
     _check_metadata_keys(ms, req.observables)  # fail fast, before running anything
     t0 = time.perf_counter()
-    rows = []
-    for i, m in enumerate(ms):
-        r = _run_member(m, req)
+    workers = (os.cpu_count() or 1) if req.max_workers is None else req.max_workers
+    workers = min(workers, len(ms))
+    if workers <= 1:  # serial fallback: debuggable, no pool overhead
+        rows = [_run_member(m, req) for m in ms]
+    else:
+        rows = [None] * len(ms)
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            futs = {pool.submit(_run_member, m, req): i for i, m in enumerate(ms)}
+            for fut, i in futs.items():  # placed by member index, not completion order
+                rows[i] = fut.result()
+    for i, r in enumerate(rows):
         r["index"] = i
-        rows.append(r)
 
     ds = _assemble_dataset(ms, rows, req)
     _write_zarr(ds, out_uri)

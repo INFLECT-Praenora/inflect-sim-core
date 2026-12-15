@@ -64,7 +64,7 @@ def test_non_value_error_does_not_abort_ensemble(tmp_path, monkeypatch):
     monkeypatch.setattr(_contract, "simulate", flaky)
     out = str(tmp_path / "e.zarr")
     res = simulate_ensemble([EnsembleMember(model=ANT), EnsembleMember(model="BOOM")],
-                            EnsembleRequest(duration=5, interval=1, observables=["S1"]), out_uri=out)
+                            EnsembleRequest(duration=5, interval=1, observables=["S1"], max_workers=1), out_uri=out)
     ds = xr.open_zarr(out)
     assert bool(ds["ran"].isel(member=0)) and not bool(ds["ran"].isel(member=1))
     assert np.isnan(ds["S1"].isel(member=1).values).all()
@@ -77,7 +77,7 @@ def test_observables_none_derived_from_first_success(tmp_path, monkeypatch):
     monkeypatch.setattr(_contract, "simulate", lambda *a, **k: next(outs))
     out = str(tmp_path / "e.zarr")
     res = simulate_ensemble([EnsembleMember(model="x"), EnsembleMember(model="y")],
-                            EnsembleRequest(duration=1, interval=1, observables=None), out_uri=out)
+                            EnsembleRequest(duration=1, interval=1, observables=None, max_workers=1), out_uri=out)
     assert res.observables == ["A", "B"]
     ds = xr.open_zarr(out)
     assert "time" not in ds.data_vars
@@ -91,7 +91,7 @@ def test_non_finite_written_as_nan_and_flagged(tmp_path, monkeypatch):
     monkeypatch.setattr(_contract, "simulate", lambda *a, **k: next(outs))
     out = str(tmp_path / "e.zarr")
     simulate_ensemble([EnsembleMember(model="x"), EnsembleMember(model="y")],
-                      EnsembleRequest(duration=2, interval=1, observables=["A"]), out_uri=out)
+                      EnsembleRequest(duration=2, interval=1, observables=["A"], max_workers=1), out_uri=out)
     ds = xr.open_zarr(out)
     a0 = ds["A"].isel(member=0).values
     assert a0[0] == 1.0 and np.isnan(a0[1:]).all()
@@ -126,3 +126,12 @@ def test_reserved_metadata_key_rejected(tmp_path, key):
         simulate_ensemble([EnsembleMember(model=ANT, metadata={key: "z"})],
                           EnsembleRequest(duration=3, interval=1, observables=["S1"]),
                           out_uri=str(tmp_path / "e.zarr"))
+
+
+def test_parallel_matches_serial(tmp_path):
+    members = [EnsembleMember(model=ANT, parameters={"k": k}) for k in (0.1, 0.2, 0.3, 0.4)]
+    req = EnsembleRequest(duration=10, interval=1, observables=["S1"])
+    a = tmp_path / "s.zarr"; b = tmp_path / "p.zarr"
+    simulate_ensemble(members, EnsembleRequest(**{**req.__dict__, "max_workers": 1}), out_uri=str(a))
+    simulate_ensemble(members, EnsembleRequest(**{**req.__dict__, "max_workers": 4}), out_uri=str(b))
+    np.testing.assert_allclose(xr.open_zarr(a)["S1"].values, xr.open_zarr(b)["S1"].values)
