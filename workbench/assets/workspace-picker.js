@@ -172,10 +172,91 @@
     return Promise.all([wsFetch, buildsFetch]);
   }
 
-  var api = { filterWorkspaces: filterWorkspaces, statusMeta: statusMeta,
+  // ── Hub-directory helpers (pure; shared by initHub + Node tests) ────────────
+  // Trim trailing slashes so a directory `data` URL and a shell's ?data= compare
+  // equal regardless of a stray slash.
+  function _trimUrl(u) { return String(u || "").replace(/\/+$/, ""); }
+
+  // The vivaworkbench.org subdomain ROOT for a directory entry (its own published
+  // bundle), e.g. https://viva-genesis.vivaworkbench.org — or "" for an entry that
+  // has no such subdomain (an externally-hosted CORS bundle).
+  function _entrySubdomainUrl(e) {
+    e = e || {};
+    var host = e.subdomain
+      ? String(e.subdomain).replace(/^https?:\/\//, "").replace(/\/.*$/, "")
+      : "";
+    if (host) return "https://" + _trimUrl(host);
+    if (e.data && /^https?:\/\/[^.\/]+\.vivaworkbench\.org/i.test(e.data)) return _trimUrl(e.data);
+    return "";
+  }
+
+  // The self-describing switch URL for a directory entry. On the apex hub shell
+  // (``toSub`` falsy): a CORS bundle → the shared frontend in ?data= mode, else a
+  // per-workspace subdomain via ?ws= — both root-relative to the apex. On a
+  // WORKSPACE subdomain (``toSub`` true) there is no local /app shell, so switch
+  // straight to the target's own ``<slug>.vivaworkbench.org`` root, and route any
+  // externally-hosted entry through the apex /app shell with an ABSOLUTE URL.
+  function hubSwitchHref(e, toSub) {
+    e = e || {};
+    if (toSub) {
+      var sub = _entrySubdomainUrl(e);
+      if (sub) return sub;
+      return e.data
+        ? "https://vivaworkbench.org/app/?data=" + encodeURIComponent(_trimUrl(e.data))
+        : "https://vivaworkbench.org/app/?ws=" + encodeURIComponent(String(e.slug || ""));
+    }
+    return e.data
+      ? "/app/?data=" + encodeURIComponent(_trimUrl(e.data))
+      : "/app/?ws=" + encodeURIComponent(String(e.slug || ""));
+  }
+
+  // Map a directory (workspaces.json) list to switcher rows, marking the one the
+  // current shell is showing as "current". The shell may be addressed as its data
+  // origin (`?data=<subdomain>` or `?data=<cors-bundle>`, or basePath after the URL
+  // is prettified) OR as its `?ws=<slug>`, so match on any of the entry's identities:
+  // its data URL, its subdomain, or its slug.
+  // ``toSub``: build each row's switch URL as the workspace's own subdomain root
+  // (for a shell running on a ``<slug>.vivaworkbench.org`` subdomain, which has no
+  // local /app shell) instead of the apex ``/app/?data=`` form.
+  function hubRows(list, curData, curWs, toSub) {
+    curData = _trimUrl(curData);
+    curWs = String(curWs || "");
+    return (list || []).map(function (e) {
+      e = e || {};
+      var sub = e.subdomain
+        ? _trimUrl("https://" + String(e.subdomain).replace(/^https?:\/\//, ""))
+        : "";
+      var current =
+        (!!curData && (_trimUrl(e.data) === curData || (!!sub && sub === curData)))
+        || (!!curWs && String(e.slug || "") === curWs);
+      return {
+        kind: "hub",
+        name: e.slug || e.name,      // stable id (search + keying)
+        label: e.name || e.slug,     // pretty display
+        description: e.description || "",
+        avatar: e.avatar || "",      // optional; monogram otherwise
+        switchUrl: hubSwitchHref(e, toSub),
+        status: current ? "current" : "stopped",
+      };
+    });
+  }
+
+  // Standalone published bundle (no /workspaces.json directory to switch across):
+  // the workspace AVATAR links home to the hub, since there is nothing to pick.
+  // But the HUB SHELL (hubMode) DOES have a directory, so there the avatar opens
+  // the dropdown like the name/caret — navigating home would make the switcher
+  // (workspaces + the vivaworkbench.org link) unreachable when the rail is
+  // collapsed to just the avatar. Live local workbench: null (never navigates).
+  var HUB_HOME_URL = "https://vivaworkbench.org";
+  function avatarHomeUrl(isSnap, onAvatar, hubMode) {
+    return (isSnap && !hubMode && onAvatar) ? HUB_HOME_URL : null;
+  }
+
+  var api = { HUB_HOME_URL: HUB_HOME_URL, avatarHomeUrl: avatarHomeUrl, filterWorkspaces: filterWorkspaces, statusMeta: statusMeta,
               normalizeRemoteBuilds: normalizeRemoteBuilds,
               collapseByRepo: collapseByRepo, repoKey: _repoKey,
-              loadSources: loadSources };
+              loadSources: loadSources,
+              hubSwitchHref: hubSwitchHref, hubRows: hubRows };
   if (typeof module !== "undefined" && module.exports) { module.exports = api; return; }
   if (typeof window !== "undefined") window.vivWorkspacePicker = api;
 
@@ -194,12 +275,28 @@
       try { window.location.hash = "#github"; } catch (e) { /* ignore */ }
       if (typeof window._switchPage === "function") window._switchPage("github");
     }
+    // Read-only snapshot: the grey status dot on the avatar IS the read-only
+    // indicator (there is no top banner). Its tooltip says so on hover.
+    var RO_TIP = "Read-only — viewing a published snapshot";
     if (isSnap) {
       var d = trigger.querySelector(".viv-wsp-dot");
-      if (d) { d.classList.remove("viv-wsp-ready", "viv-wsp-remote"); d.classList.add("viv-wsp-stopped"); }
+      if (d) {
+        d.classList.remove("viv-wsp-ready", "viv-wsp-remote");
+        d.classList.add("viv-wsp-stopped");
+        d.setAttribute("title", RO_TIP);
+      }
+      var av = trigger.querySelector(".viv-ws-avatar");
+      if (av) av.setAttribute("title", RO_TIP);
     }
 
     var menu = null, searchEl = null, listEl = null, all = [], activeIdx = -1;
+
+    // Hub shell (vivaworkbench.org/app): a workspace-agnostic read-only frontend
+    // opened against one workspace via ?data=/?ws=. When the same origin serves a
+    // /workspaces.json directory, the snapshot switcher is NOT a dead end — it
+    // lists those workspaces and switches between them (navigate to the entry's
+    // /app/?data=… URL). Set asynchronously once that file is fetched (below).
+    var hubMode = false, hubEntries = [];
 
     function close() {
       if (!menu) return;
@@ -225,6 +322,16 @@
     function openWs(ws, newTab) {
       close();
       _wsRecordUsed(ws && ws.path);   // stamp before we navigate/switch away
+      // Hub directory row: a ready-made self-describing switch URL (/app/?data=…).
+      // Switch this tab (or open a new one) straight to it — no live server, no
+      // ?workspace=/path re-point. The base-path shim doesn't touch
+      // window.location, but these URLs are already app-relative + correct.
+      if (ws && ws.switchUrl) {
+        if (newTab) { window.open(ws.switchUrl, "_blank"); return; }
+        try { sessionStorage.setItem("viv-switch-splash", "1"); } catch (e) { /* private mode */ }
+        window.location.assign(ws.switchUrl);
+        return;
+      }
       // EVERY navigation below needs this. report.py's _base_path_shim patches
       // fetch / EventSource / XMLHttpRequest, but NOT window.open or
       // window.location — so a root-absolute URL escapes the workbench: under
@@ -352,18 +459,21 @@
             var rs = rows(); for (var k = 0; k < rs.length; k++) if (rs[k] === li) setActive(k);
           });
         }
-        // Pin toggle (far right) — pinned workspaces float to the top.
-        var pinned = _wsPinned(ws.path);
-        var pin = document.createElement("button");
-        pin.type = "button";
-        pin.className = "viv-wsp-pin" + (pinned ? " pinned" : "");
-        pin.textContent = "📌";
-        pin.title = pinned ? "Unpin" : "Pin to top";
-        pin.setAttribute("aria-pressed", pinned ? "true" : "false");
-        pin.addEventListener("click", function (e) {
-          e.stopPropagation(); _wsTogglePin(ws.path); render();
-        });
-        li.appendChild(pin);
+        // Pin toggle (far right) — pinned workspaces float to the top. Keyed on
+        // the local catalog path; hub directory rows have none, so skip it there.
+        if (ws.kind !== "hub") {
+          var pinned = _wsPinned(ws.path);
+          var pin = document.createElement("button");
+          pin.type = "button";
+          pin.className = "viv-wsp-pin" + (pinned ? " pinned" : "");
+          pin.textContent = "📌";
+          pin.title = pinned ? "Unpin" : "Pin to top";
+          pin.setAttribute("aria-pressed", pinned ? "true" : "false");
+          pin.addEventListener("click", function (e) {
+            e.stopPropagation(); _wsTogglePin(ws.path); render();
+          });
+          li.appendChild(pin);
+        }
         // Remove (Forget) — drop an unwanted/stale local workspace from the
         // global catalog (~/.pbg/workspaces.json), so the dropdown itself lets you
         // prune it. Not for the current workspace or remote builds (those
@@ -415,6 +525,15 @@
 
       var head = document.createElement("div");
       head.className = "viv-wsp-head";
+      // Link to the vivaworkbench.org directory of all workspaces, at the top of the menu.
+      var homeLink = document.createElement("a");
+      homeLink.className = "viv-wsp-home";
+      homeLink.href = "https://vivaworkbench.org";
+      homeLink.target = "_top";
+      homeLink.rel = "noopener";
+      homeLink.title = "Vivarium Workbench — all workspaces";
+      homeLink.innerHTML = '<span class="viv-wsp-home-arrow" aria-hidden="true">↗</span> vivaworkbench.org';
+      head.appendChild(homeLink);
       searchEl = document.createElement("input");
       searchEl.type = "text";
       searchEl.className = "viv-wsp-search";
@@ -439,7 +558,6 @@
         '<span class="viv-wsp-foot-actions">' +
           '<button type="button" class="viv-wsp-cleanstale" hidden></button>' +
           '<button type="button" class="viv-wsp-showall"></button>' +
-          '<a href="#github" class="viv-wsp-settings" title="Repo / branch / GitHub settings">Branch settings ↗</a>' +
         '</span>';
       menu.appendChild(foot);
 
@@ -496,6 +614,10 @@
       listEl.appendChild(loading);
       searchEl.focus();
 
+      // Hub shell: the list is the directory (already fetched), not a live
+      // /api/workspaces call (there is no server to answer it in a snapshot).
+      if (hubMode) { all = hubEntries; render(); return; }
+
       // Local catalog workspaces + remote builds, fetched in parallel and
       // merged into one list — previously remote builds were reachable only
       // through the separate Source panel, which a user switching workspaces
@@ -516,9 +638,24 @@
       });
     }
 
+    // Registered before the open handler so it can pre-empt it: in a STANDALONE
+    // published bundle (no directory, hubMode=false) a click on the avatar goes
+    // home. In the hub shell (hubMode=true, set once /workspaces.json loads) the
+    // avatar falls through to the open handler and shows the directory dropdown.
+    trigger.addEventListener("click", function (e) {
+      var onAvatar = !!(e.target && e.target.closest && e.target.closest(".viv-ws-avatar"));
+      var home = avatarHomeUrl(isSnap, onAvatar, hubMode);
+      if (!home) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      window.location.assign(home);
+    });
     trigger.addEventListener("click", function (e) {
       e.preventDefault();
-      if (isSnap) { goSource(); return; }   // read-only → Source page (no switcher)
+      // Read-only standalone bundle → Source page (nothing to switch to). The
+      // hub shell IS a snapshot but has a directory to switch across, so it opens
+      // the menu like the live switcher does.
+      if (isSnap && !hubMode) { goSource(); return; }
       open();
     });
     // The trigger is a role="button" div (so the Source <button> can nest inside
@@ -529,11 +666,127 @@
     trigger.setAttribute("aria-haspopup", isSnap ? "false" : "listbox");
     trigger.setAttribute("aria-expanded", "false");
     if (isSnap) trigger.title = "Open Source — repository, branch, commit";
-    // The dedicated Source button (next to the name) always jumps to the Source
-    // page, in both live and read-only. Wired here so it works regardless of the
-    // trigger's mode.
-    var srcBtn = document.getElementById("viv-wsp-source-btn");
-    if (srcBtn) srcBtn.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); goSource(); });
+    // The chip is switch-only; the Branch/Source page is reached from the rail's
+    // Branch tab (the dedicated ↗ Source button was removed). goSource() still
+    // backs the standalone-snapshot fallback above (isSnap && !hubMode).
+
+    // ── Hub shell: directory-driven switcher + per-workspace branding ──────────
+    // Only in snapshot mode, and only when the SAME origin serves a
+    // /workspaces.json directory (the hub). A standalone published bundle has no
+    // such file → the fetch 404s and we stay in the plain "Source page" mode.
+    if (isSnap) initHub();
+
+    function initHub() {
+      // Which workspace is this shell currently showing? Read it from the data origin
+      // (__DASH_CONFIG__.basePath — set once at boot, so it survives the pretty-URL
+      // rewrite that strips ?ws=/?data= from the bar), falling back to the raw search.
+      // basePath is `https://<slug>.vivaworkbench.org` for both entry forms, so its
+      // subdomain label is the slug; an external ?data= bundle keeps its own origin.
+      function trimUrl(u) { return String(u || "").replace(/\/+$/, ""); }
+      function slugFromBase(b) {
+        var m = /^https?:\/\/([^.\/]+)\.vivaworkbench\.org(?:[\/:?#]|$)/i.exec(trimUrl(b));
+        return m ? m[1] : "";
+      }
+      var sp;
+      try { sp = new URLSearchParams(window.location.search || ""); } catch (e) { sp = null; }
+      var cfgBase = trimUrl((window.__DASH_CONFIG__ && window.__DASH_CONFIG__.basePath) || "");
+      var curData = (sp ? trimUrl(sp.get("data")) : "") || cfgBase;
+      var curWs = (sp ? String(sp.get("ws") || "") : "") || slugFromBase(cfgBase);
+
+      // Monogram fill for the rail avatar — same initials + name-derived hue as
+      // the template's initAvatars(), so a re-branded chip matches a rendered one.
+      function paintMono(avatarSpan, name) {
+        var mono = avatarSpan.querySelector(".viv-ws-mono");
+        if (!mono) return;
+        var n = String(name || "").trim();
+        var toks = n.split(/[-_ /.]+/).filter(Boolean);
+        var initials = ((toks[0] || n).charAt(0) + ((toks[1] || "").charAt(0))).toUpperCase();
+        mono.textContent = initials || n.charAt(0).toUpperCase() || "?";
+        var h = 0;
+        for (var i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) >>> 0;
+        mono.style.background = "hsl(" + (h % 360) + ", 50%, 52%)";
+      }
+
+      // Re-brand the rail trigger for the opened workspace: name text, title,
+      // flyout, and avatar (real image if the workspace has one, else monogram).
+      function applyIdentity(name, avatar) {
+        if (!name) return;
+        try { window._workspaceName = name; } catch (e) { /* ignore */ }
+        trigger.title = name + " — click to switch workspace";
+        var strongs = trigger.querySelectorAll(".viv-wsp-trigger-names strong, .viv-ws-flyout strong");
+        strongs.forEach(function (s) { s.textContent = name; });
+        var avatarSpan = trigger.querySelector(".viv-ws-avatar");
+        if (!avatarSpan) return;
+        avatarSpan.setAttribute("data-ws-name", name);
+        var img = avatarSpan.querySelector(".viv-ws-avatar-img");
+        if (avatar) {
+          avatarSpan.classList.remove("viv-ws-avatar-mono");
+          if (!img) {
+            img = document.createElement("img");
+            img.className = "viv-ws-avatar-img"; img.alt = ""; img.loading = "lazy";
+            img.onerror = function () { this.remove(); avatarSpan.classList.add("viv-ws-avatar-mono"); paintMono(avatarSpan, name); };
+            avatarSpan.insertBefore(img, avatarSpan.firstChild);
+          }
+          img.src = avatar;
+        } else {
+          if (img) img.remove();
+          avatarSpan.classList.add("viv-ws-avatar-mono");
+          paintMono(avatarSpan, name);
+        }
+      }
+
+      function applyDirectory(data, toSub) {
+        var list = data && (data.workspaces || (Array.isArray(data) ? data : null));
+        if (!list || !list.length) return false;
+        hubEntries = hubRows(list, curData, curWs, toSub);
+        var cur = hubEntries.filter(function (r) { return r.status === "current"; })[0] || null;
+        hubMode = true;
+        trigger.setAttribute("aria-haspopup", "listbox");
+        trigger.style.cursor = "pointer";
+        // Keep the grey dot: the hub shell is read-only, and the dot is the
+        // read-only indicator (tooltip set above). It does NOT go green here.
+
+        if (cur) applyIdentity(cur.label, cur.avatar);
+
+        // Enrich the current workspace's avatar/name from its OWN bundle
+        // (api/workspace.json now carries avatar+name) — "use the ones they
+        // have" — preferring the directory's pretty name but the bundle's real
+        // avatar. Best-effort; the monogram already stands if this fails.
+        var bp = (window.__DASH_CONFIG__ && window.__DASH_CONFIG__.basePath) || "";
+        if (cur && bp) {
+          fetch(trimUrl(bp) + "/api/workspace.json", { credentials: "omit" })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (ws) {
+              if (!ws) return;
+              applyIdentity(cur.label || ws.name, ws.avatar || cur.avatar || "");
+            })
+            .catch(function () { /* keep directory identity */ });
+        }
+        return true;
+      }
+      function loadDir(url, toSub) {
+        return fetch(url, { credentials: "omit" })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (data) { return applyDirectory(data, toSub); })
+          .catch(function () { return false; });
+      }
+
+      // The apex hub shell (vivaworkbench.org/app) serves /workspaces.json
+      // same-origin, so a root-relative fetch reaches it and switches via
+      // /app/?data=. A published WORKSPACE bundle on its own
+      // <slug>.vivaworkbench.org subdomain has NO such file (and no /app shell),
+      // so fall back to the apex directory (CORS-enabled) and switch straight to
+      // each workspace's own subdomain — otherwise the avatar dropdown (with the
+      // link back to vivaworkbench.org and the workspace switcher) never appears
+      // and the trigger is a dead end.
+      loadDir("/workspaces.json", false).then(function (ok) {
+        if (ok) return;
+        var h = String((window.location && window.location.hostname) || "");
+        var onVivaSubdomain = /\.vivaworkbench\.org$/i.test(h)
+          && !/^(www\.)?vivaworkbench\.org$/i.test(h);
+        if (onVivaSubdomain) loadDir("https://vivaworkbench.org/workspaces.json", true);
+      });
+    }
   }
 
   if (document.readyState !== "loading") boot();

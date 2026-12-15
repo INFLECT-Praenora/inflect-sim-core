@@ -89,7 +89,17 @@
       headers: body ? {'Content-Type': 'application/json'} : {},
       body: body ? JSON.stringify(body) : null,
     }).then(function(r) {
-      return r.json().then(function(d) { return {status: r.status, body: d}; });
+      // A proxy, a server older than its JSON error handler, or an error after the response began answers in plain
+      // text. Keep the status and the text as the error, never a SyntaxError that reads as a network failure.
+      return r.text().then(function(t) {
+        var d;
+        if (!t) d = r.status >= 400 ? {error: 'HTTP ' + r.status} : {};
+        else {
+          try { d = JSON.parse(t); }
+          catch (e) { d = {error: t.trim().slice(0, 300) || ('HTTP ' + r.status)}; }
+        }
+        return {status: r.status, body: d};
+      });
     });
   }
 
@@ -137,12 +147,18 @@
     // panel's auto-grow boxes so they show all content without a scrollbar.
     if (window._autoGrowTextareas) window._autoGrowTextareas();
     // Tell the parent workspace which tab is open, so stepping to the prev/next
-    // study (rail arrows / graph nav) can re-open it on the SAME tab.
+    // study (rail arrows / graph nav) can re-open it on the SAME tab. Use '*' as
+    // the targetOrigin (not window.location.origin): on the vivaworkbench.org
+    // shared shell this study page is served from a DIFFERENT origin than its
+    // parent (e.g. iframe on vivarium-collective.github.io, parent on
+    // vivaworkbench.org), so a same-origin targetOrigin would silently drop the
+    // message and tab preservation would break cross-origin. The payload is only
+    // a tab name, so broadcasting it is harmless.
     try {
       if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ _vwStudyTab: kind }, window.location.origin);
+        window.parent.postMessage({ _vwStudyTab: kind }, '*');
       }
-    } catch (e) { /* cross-origin / no parent — ignore */ }
+    } catch (e) { /* no parent — ignore */ }
   }
   window._setStudyTab = _setStudyTab;
 
@@ -664,7 +680,35 @@
       // measure can precede the final plot height. Forcing height:auto removes the
       // elasticity, so these re-measures CONVERGE instead of running away (the
       // reason the earlier one-shot version couldn't use a resizer).
+      // An IMAGE-ONLY panel (a native loom SVG / raster, rendered by
+      // study_native_gallery._normalize_panel as a single <img>) can be far
+      // taller than the window. Cap the image to a fraction of the viewport
+      // height — scaled DOWN, aspect preserved — so the whole figure fits in the
+      // window instead of forcing a long scroll. Scoped to single-<img> docs so
+      // Plotly/Vega panels keep their content-height fit (the branch below).
+      var ow = f.ownerDocument && f.ownerDocument.defaultView;
+      var onlyImg = null;
+      try {
+        if (d.querySelectorAll('img').length === 1
+            && !d.querySelector('svg,canvas,iframe,table,.plotly,.js-plotly-plot')) {
+          onlyImg = d.querySelector('img');
+        }
+      } catch (ei) { onlyImg = null; }
       var apply = function () {
+        if (onlyImg) {
+          var capPx = Math.round((ow && ow.innerHeight ? ow.innerHeight : 900) * 0.82);
+          onlyImg.style.maxWidth = '100%';
+          onlyImg.style.maxHeight = capPx + 'px';
+          onlyImg.style.height = 'auto';
+          onlyImg.style.width = 'auto';
+          onlyImg.style.display = 'block';
+          onlyImg.style.margin = '0 auto';
+          if (b) b.style.margin = '0';
+          if (e) e.style.overflow = 'hidden';
+          var ih = Math.ceil(onlyImg.getBoundingClientRect().height || 0);
+          if (ih > 0) f.style.height = ih + 'px';
+          return;
+        }
         var h = _measureFigureHeight(d, b, e);
         if (h > 0) f.style.height = h + 'px';
       };
@@ -679,6 +723,36 @@
   }
   window.__fitFigureFrame = _fitFigureFrame;
   var _FIGURE_IFRAME_ONLOAD = "window.__fitFigureFrame&&window.__fitFigureFrame(this)";
+
+  // Render the declared (study.yaml `visualizations:`) charts, optionally
+  // grouped under collapsible headers when entries carry a `group:` field
+  // (#1674). A study that uses no groups is byte-identical to the old flat
+  // list; charts without a group render flat (before any group sections),
+  // exactly as before. Groups appear in first-appearance order.
+  function _renderDeclaredCharts(declared) {
+    var anyGroup = declared.some(function (c) {
+      return c.group != null && String(c.group).trim() !== '';
+    });
+    if (!anyGroup) return declared.map(_renderChartCard).join('');
+    var ungrouped = [], order = [], buckets = {};
+    declared.forEach(function (c) {
+      var g = (c.group != null) ? String(c.group).trim() : '';
+      if (!g) { ungrouped.push(c); return; }
+      if (!buckets[g]) { buckets[g] = []; order.push(g); }
+      buckets[g].push(c);
+    });
+    var html = ungrouped.length ? ungrouped.map(_renderChartCard).join('') : '';
+    html += order.map(function (g) {
+      return '<details class="rawgroup viz-group" open style="margin:12px 0">' +
+        '<summary style="cursor:pointer;font-weight:600;padding:4px 0">' +
+        escapeHtmlForTests(g) +
+        ' <span class="muted" style="font-weight:400;font-size:0.85em">(' +
+        buckets[g].length + ')</span></summary>' +
+        '<div class="viz-group-body">' + buckets[g].map(_renderChartCard).join('') +
+        '</div></details>';
+    }).join('');
+    return html;
+  }
 
   function _renderChartCard(c) {
     // c.svg=inline svg; c.img=data-URI <img>; a declared threejs:/html: figure
@@ -761,7 +835,15 @@
   };
   window._vivStudyFiguresOpen = function (ev, slug) {
     if (ev && ev.stopPropagation) ev.stopPropagation(); _hideStudyExportMenu();
-    if (typeof window._setStudyTab === 'function') window._setStudyTab('visualize');
+    // Mirror the investigation "Figures → Open in browser": open a self-contained
+    // figure gallery in a NEW TAB (data:-URI figures live; the extracted gallery
+    // in a snapshot), rather than only flipping the in-page Visualizations tab.
+    var c = window.__DASH_CONFIG__ || {};
+    var base = c.basePath || '';
+    var url = (c.mode === 'snapshot')
+      ? base + '/figures/studies/' + encodeURIComponent(slug) + '/index.html'
+      : (window.__BASE_PATH__ || '') + '/api/study/' + encodeURIComponent(slug) + '/figures.html';
+    window.open(url, '_blank', 'noopener');
   };
 
   window._vivStudyFiguresFromCard = function (ev, slug) {
@@ -1041,23 +1123,17 @@
   function _autosizeNativeFrames(host) {
     var frames = host.querySelectorAll('iframe.figure-media-frame--native');
     Array.prototype.forEach.call(frames, function (ifr) {
-      function fit() {
-        try {
-          var doc = ifr.contentDocument || (ifr.contentWindow && ifr.contentWindow.document);
-          if (!doc || !doc.body) return;
-          var h = Math.max(doc.body.scrollHeight, doc.documentElement.scrollHeight);
-          if (h > 40) ifr.style.height = (h + 6) + 'px';
-        } catch (e) { /* cross-origin shouldn't happen for srcdoc */ }
-      }
+      // Reuse the ONE hardened fitter (_fitFigureFrame): one-shot measure, body
+      // margin zeroed, documentElement overflow hidden. The old per-frame fit here
+      // used `scrollHeight + 6` AND a ResizeObserver — the exact two things
+      // _fitFigureFrame was written to avoid: on an elastic (html,body{height:100%})
+      // Plotly figure, body.scrollHeight equals the iframe's own height, so each
+      // observer tick grew it by 6px forever (endless white space + a runaway
+      // scrollbar). Staggered one-shot re-measures still catch late lazy renders.
+      function fit() { if (window.__fitFigureFrame) window.__fitFigureFrame(ifr); }
       ifr.addEventListener('load', function () {
         fit();
         [150, 450, 1000, 2000].forEach(function (ms) { setTimeout(fit, ms); });
-        try {
-          var doc = ifr.contentDocument;
-          if (doc && doc.body && window.ResizeObserver) {
-            new ResizeObserver(fit).observe(doc.body);
-          }
-        } catch (e) { /* no-op */ }
       });
       // Already-complete (e.g. cached) frames never fire a fresh load event.
       try {
@@ -1707,8 +1783,116 @@
     return '<details open class="mdef-ant"><summary class="mdef-ant-lbl">Antimony' + src + '</summary>' +
       '<pre class="mdef-ant-pre"><code>' + _esc(String(a.text)) + '</code></pre></details>';
   }
+  // A compact one-line summary of a large config value (array/object), so the
+  // model section stays scannable: "4 items (virus, ifn, chemokine, il10)".
+  function _mdCfgSummary(v) {
+    if (Array.isArray(v)) {
+      var names = v.map(function (it) {
+        return (it && typeof it === 'object') ? (it.name || it.type || it.kind || it.id || null) : it;
+      }).filter(function (x) { return x !== null && x !== undefined && typeof x !== 'object'; });
+      var shown = names.slice(0, 4).map(function (x) { return _esc(String(x)); }).join(', ');
+      var more = names.length > 4 ? ' …' : '';
+      return v.length + ' item' + (v.length === 1 ? '' : 's') + (shown ? ' (' + shown + more + ')' : '');
+    }
+    if (v && typeof v === 'object') {
+      var ks = Object.keys(v);
+      var kk = ks.slice(0, 5).map(_esc).join(', ') + (ks.length > 5 ? ' …' : '');
+      return ks.length + ' field' + (ks.length === 1 ? '' : 's') + (ks.length ? ' (' + kk + ')' : '');
+    }
+    return '';
+  }
+  // One config parameter. Small scalars render inline; large arrays/objects
+  // collapse to a summary with a chevron to expand the pretty-printed JSON.
+  function _mdCfgItem(k, v) {
+    var js = ''; try { js = JSON.stringify(v); } catch (e) { js = String(v); }
+    var isBig = (v && typeof v === 'object')
+      && (Array.isArray(v) ? v.length : Object.keys(v).length) > 0
+      && js.length > 60;
+    if (!isBig) {
+      return '<span class="mdef-cfg-inline"><code>' + _esc(k) + '</code> = ' + _esc(js) + '</span>';
+    }
+    var pretty = ''; try { pretty = JSON.stringify(v, null, 2); } catch (e) { pretty = js; }
+    return '<details class="mdef-cfg-item"><summary class="mdef-cfg-sum">' +
+      '<code>' + _esc(k) + '</code> <span class="mdef-cfg-note">' + _mdCfgSummary(v) + '</span></summary>' +
+      '<pre class="mdef-cfg-json">' + _esc(pretty) + '</pre></details>';
+  }
+  function _mdCfgHtml(cfg) {
+    var keys = Object.keys(cfg || {});
+    if (!keys.length) return '';
+    var items = keys.map(function (k) { return _mdCfgItem(k, cfg[k]); }).join('');
+    return '<div class="mdef-io-row mdef-cfg-row"><span class="mdef-io-lbl">config</span>' +
+      '<span class="mdef-cfg-items">' + items + '</span></div>';
+  }
+
+  // Trigger a client-side JSON download of `obj` as `<name>.json`.
+  function _mdDownloadJson(obj, name) {
+    if (obj === undefined) return;
+    var txt; try { txt = JSON.stringify(obj, null, 2); } catch (e) { return; }
+    var blob = new Blob([txt], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = (name || 'model') + '.json';
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 0);
+  }
+  // Blueprint source, if the resolved model carries one (a blueprint_pipeline
+  // generator stashes it under d.blueprint / d.config.blueprint / a param).
+  function _mdBlueprint(d) {
+    if (!d) return null;
+    // Server attaches the resolved blueprint source (composite_resolve.py).
+    if (d.blueprint && typeof d.blueprint === 'object') return d.blueprint;
+    var cfg = d.config || {};
+    if (cfg.blueprint && typeof cfg.blueprint === 'object') return cfg.blueprint;
+    return null;
+  }
+  // Export menu: a button that drops down what model JSON to download.
+  function _mdExportHtml(d) {
+    var items = ['<button type="button" class="mdef-exp-item" data-exp="full">Full model (JSON)</button>'];
+    if (_mdBlueprint(d)) items.push('<button type="button" class="mdef-exp-item" data-exp="blueprint">Blueprint (JSON)</button>');
+    var state = (d && d.state && typeof d.state === 'object') ? d.state : {};
+    var procs = Object.keys(state).filter(function (k) {
+      var n = state[k];
+      return n && typeof n === 'object' && (n._type === 'process' || n.address) && !/emitter/i.test(String(n.address || '') + ' ' + k);
+    });
+    if (procs.length) {
+      items.push('<div class="mdef-exp-sub">Per process</div>');
+      procs.forEach(function (pn) {
+        items.push('<button type="button" class="mdef-exp-item mdef-exp-proc" data-exp="proc" data-proc="' + _esc(pn) + '">' + _esc(pn) + '</button>');
+      });
+    }
+    return '<span class="mdef-export"><button type="button" class="mdef-exp-btn" onclick="_mdToggleExport(this)">⬇ Export JSON ▾</button>' +
+      '<div class="mdef-exp-menu" hidden onclick="_mdExportPick(event)">' + items.join('') + '</div></span>';
+  }
+  window._mdToggleExport = function (btn) {
+    var menu = btn.parentNode && btn.parentNode.querySelector('.mdef-exp-menu');
+    if (!menu) return;
+    var show = menu.hasAttribute('hidden');
+    document.querySelectorAll('.mdef-exp-menu').forEach(function (m) { m.setAttribute('hidden', ''); });
+    if (show) menu.removeAttribute('hidden');
+  };
+  window._mdExportPick = function (ev) {
+    var t = ev.target && ev.target.closest ? ev.target.closest('.mdef-exp-item') : null;
+    if (!t) return;
+    var d = window.__mdefDoc || {};
+    var kind = t.getAttribute('data-exp');
+    if (kind === 'full') _mdDownloadJson(d, (d.name || 'model'));
+    else if (kind === 'blueprint') _mdDownloadJson(_mdBlueprint(d), (d.name || 'model') + '-blueprint');
+    else if (kind === 'proc') {
+      var pn = t.getAttribute('data-proc');
+      var node = (d.state || {})[pn] || {};
+      _mdDownloadJson((node.config && typeof node.config === 'object') ? node.config : node, pn);
+    }
+    var menu = t.closest('.mdef-exp-menu'); if (menu) menu.setAttribute('hidden', '');
+  };
+  // Close any open export menu on an outside click.
+  document.addEventListener('click', function (ev) {
+    if (ev.target && ev.target.closest && ev.target.closest('.mdef-export')) return;
+    document.querySelectorAll('.mdef-exp-menu').forEach(function (m) { m.setAttribute('hidden', ''); });
+  });
+
   function _modelDefHtml(d) {
     d = d || {};
+    window.__mdefDoc = d;
     var state = (d.state && typeof d.state === 'object') ? d.state : {};
     var procNames = Object.keys(state).filter(function (k) {
       var n = state[k];
@@ -1738,9 +1922,6 @@
       var p = state[pn] || {};
       var sig = _mdSig(p.doc);
       var cfg = (p.config && typeof p.config === 'object') ? p.config : {};
-      var cfgStr = Object.keys(cfg).map(function (k) {
-        return '<code>' + _esc(k) + '</code> = ' + _esc(JSON.stringify(cfg[k]));
-      }).join(' · ');
       var contract = p._contract || p.contract || {};
       return '<div class="mdef-proc">' +
         '<div class="mdef-proc-hd"><strong>' + _esc(pn) + '</strong>' +
@@ -1751,7 +1932,7 @@
           _mdPorts(p.inputs, '←') + '</span></div>' +
         '<div class="mdef-io-row"><span class="mdef-io-lbl">writes</span><span class="mdef-io-ports">' +
           _mdPorts(p.outputs, '→') + '</span></div></div>' +
-        (cfgStr ? '<div class="mdef-io-row"><span class="mdef-io-lbl">config</span><span class="mdef-io-ports">' + cfgStr + '</span></div>' : '') +
+        _mdCfgHtml(cfg) +
         _mdSymbols(contract) +
         _mdAntimony(p) +
         '</div>';
@@ -1778,6 +1959,7 @@
       '<div class="mdef-hd"><span class="overview-label" style="margin:0">Model definition</span>' +
         (d.name ? '<code class="mdef-name">' + _esc(d.name) + '</code>' : '') +
         (d.kind ? '<span class="mdef-kind">' + _esc(d.kind) + '</span>' : '') +
+        _mdExportHtml(d) +
         '</div>' +
       (d.description ? '<p class="mdef-desc">' + _esc(d.description) + '</p>' : '') +
       (procHtml ? '<div class="mdef-sect"><div class="mdef-sect-lbl">Processes · ' + procNames.length + '</div>' + procHtml + '</div>' : '') +
@@ -2383,7 +2565,7 @@
         var stat = figs.filter(function(c) { return c.source === 'static'; });
         var html = '';
         if (declared.length) {
-          html += declared.map(_renderChartCard).join('');
+          html += _renderDeclaredCharts(declared);
         }
         if (stat.length) {
           if (declared.length) {
@@ -2653,10 +2835,22 @@
     var status = form.parentNode.querySelector('.study-intervention-add-status');
     var name = (form.name && form.name.value || '').trim();
     var description = (form.description && form.description.value || '').trim();
+    var variant = (form.variant && form.variant.value || '').trim();
+    var ovrRaw = (form.overrides && form.overrides.value || '').trim();
     if (!name) { if (status) status.textContent = 'Name required.'; return false; }
+    var overrides = null;
+    if (ovrRaw) {
+      try { overrides = JSON.parse(ovrRaw); }
+      catch (e) { if (status) status.textContent = 'Overrides must be valid JSON (e.g. {"k": 2}).'; return false; }
+      if (typeof overrides !== 'object' || Array.isArray(overrides)) {
+        if (status) status.textContent = 'Overrides must be a JSON object.'; return false;
+      }
+    }
     if (status) status.textContent = 'Adding…';
-    api('POST', '/api/study-intervention-add',
-        {study: studyName(), name: name, description: description})
+    var body = {study: studyName(), name: name, description: description};
+    if (variant) body.variant = variant;
+    if (overrides) body.param_overrides = overrides;
+    api('POST', '/api/study-intervention-add', body)
       .then(function (r) {
         if (r.status === 200) { location.reload(); return; }
         if (status) status.textContent = 'Error: ' + (r.body && r.body.error || r.status);
@@ -2683,6 +2877,92 @@
     return false;
   }
   window._submitStudyFindingAdd = _submitStudyFindingAdd;
+
+  function _submitStudyBehaviorTestAdd(form) {
+    var status = form.parentNode.querySelector('.study-behavior-test-add-status');
+    var name = (form.name && form.name.value || '').trim();
+    var classification = (form.classification && form.classification.value || 'primary').trim();
+    var description = (form.description && form.description.value || '').trim();
+    if (!name) { if (status) status.textContent = 'Test name required.'; return false; }
+    if (status) status.textContent = 'Declaring…';
+    api('POST', '/api/study-behavior-test-add',
+        {study: studyName(), name: name, classification: classification, description: description})
+      .then(function (r) {
+        if (r.status === 200) { location.reload(); return; }
+        if (status) status.textContent = 'Error: ' + (r.body && r.body.error || r.status);
+      })
+      .catch(function (err) { if (status) status.textContent = 'Error: ' + (err.body && err.body.error || err.status); });
+    return false;
+  }
+  window._submitStudyBehaviorTestAdd = _submitStudyBehaviorTestAdd;
+
+  // Grading editor (#1618 grading follow-up): reveal the pass_if inputs the
+  // chosen operator needs, and write measure/pass_if onto a declared behavior
+  // test via /api/study-behavior-test-update. Once both are set, "Run tests"
+  // (/api/study-grade) grades it against the latest run with no re-simulation.
+  function _studyBtGradingToggle(sel) {
+    var form = sel.form || sel.closest('form');
+    if (!form) return true;
+    var op = sel.value;
+    var show = {
+      '<=': ['value'], '>=': ['value'],
+      'band': ['low', 'high'], 'tol': ['target', 'tolerance'],
+    }[op] || [];
+    ['value', 'low', 'high', 'target', 'tolerance'].forEach(function (f) {
+      var lab = form.querySelector('.study-bt-grading-f-' + f);
+      if (lab) lab.style.display = (show.indexOf(f) >= 0) ? '' : 'none';
+    });
+    return true;
+  }
+  window._studyBtGradingToggle = _studyBtGradingToggle;
+
+  function _submitStudyBehaviorTestGrading(form) {
+    var status = form.querySelector('.study-bt-grading-status');
+    var name = (form.getAttribute('data-name') || '').trim();
+    var measure = (form.measure && form.measure.value || '').trim();
+    var op = form.op && form.op.value;
+    var num = function (f) {
+      var el = form.querySelector('[name="' + f + '"]');
+      var v = el && el.value !== '' ? Number(el.value) : NaN;
+      return isFinite(v) ? v : null;
+    };
+    var pass_if = null;
+    if (op === '<=' || op === '>=') {
+      var v = num('value');
+      if (v !== null) pass_if = {operator: op, value: v};
+    } else if (op === 'band') {
+      var lo = num('low'), hi = num('high');
+      if (lo !== null && hi !== null) pass_if = {low: lo, high: hi};
+    } else if (op === 'tol') {
+      var t = num('target'), tol = num('tolerance');
+      if (t !== null && tol !== null) pass_if = {target: t, tolerance: tol};
+    }
+    if (!measure && !pass_if) {
+      if (status) status.textContent = 'Enter a measure and/or a complete pass_if.';
+      return false;
+    }
+    var body = {study: studyName(), name: name};
+    if (measure) body.measure = measure;
+    if (pass_if) body.pass_if = pass_if;
+    if (status) status.textContent = 'Saving…';
+    api('POST', '/api/study-behavior-test-update', body)
+      .then(function (r) {
+        if (r.status !== 200) {
+          if (status) status.textContent = 'Error: ' + (r.body && r.body.error || r.status);
+          return;
+        }
+        if (status) {
+          status.textContent = (r.body && r.body.graded)
+            ? 'Saved — click “Run tests” above to grade.'
+            : 'Saved (still needs both a measure and a pass_if to grade).';
+        }
+        if (typeof window._reloadStudyAndTests === 'function') window._reloadStudyAndTests();
+        else location.reload();
+      })
+      .catch(function (err) { if (status) status.textContent = 'Error: ' + (err.body && err.body.error || err.status); });
+    return false;
+  }
+  window._submitStudyBehaviorTestGrading = _submitStudyBehaviorTestGrading;
 
   // --- Analyses (Model tab) ---
   // Reuses /api/study-set-analyses (lib.metadata_mutations.set_investigation_analyses,
@@ -2824,7 +3104,17 @@
       // suppress native dialogs silently cancel the run otherwise.
       return _confirmModal("Run this study's CURRENT baseline spec as a new run?").then(function (ok) {
         if (!ok) return _CANCELLED;
-        return api('POST', '/api/study-run-baseline', { study: studyName() });
+        // Run-length control (#1618): a positive integer in the steps field sets
+        // the run length; blank/invalid omits it so the backend resolves the
+        // study/workspace default (run_study_baseline honors body.steps).
+        var body = { study: studyName() };
+        var stepsEl = document.getElementById('study-run-steps');
+        var sv = stepsEl && (stepsEl.value || '').trim();
+        if (sv) {
+          var n = parseInt(sv, 10);
+          if (isFinite(n) && n > 0) body.steps = n;
+        }
+        return api('POST', '/api/study-run-baseline', body);
       });
     });
   }
@@ -3477,6 +3767,15 @@
         else alert('Error: ' + (r.body && r.body.error || r.status));
       });
   });
+  bindAll('.study-behavior-test-del', function(btn) {
+    var name = btn.dataset.name;
+    if (!confirm('Delete behavior test “' + name + '”? (its grading, if any, is removed too)')) return;
+    api('POST', '/api/study-behavior-test-delete', {study: studyName(), name: name})
+      .then(function (r) {
+        if (r.status === 200) location.reload();
+        else alert('Error: ' + (r.body && r.body.error || r.status));
+      });
+  });
 
   // --- Runs ---
   bindAll('.btn-view-run', function(btn) {
@@ -3818,6 +4117,31 @@
       + '</div></li>';
   }
 
+  // Uniform per-section explainer for the Audit tab: one line of "what this means"
+  // and one of "what you can do about it", so every section reads the same and a
+  // reviewer never has to guess what a check is for. (workbench feedback)
+  var _AUDIT_EXPLAIN = {
+    readiness: ['Deterministic file-completeness checks a reviewer relies on.',
+      'Each gap names a field to fix — expand below, or “Copy for agent”.'],
+    sufficiency: ['Whether the test set is itself rigorous enough to discriminate — not just that it passed.',
+      'Address any gap or warning to strengthen the tests before you lock them.'],
+    quality: ['A rubric scoring scientific rigor: controls, replication, falsifiability, alternatives.',
+      'A conditional-pass or gap says what is missing — add the control, replicate, or exclude an alternative.'],
+    reproducibility: ['Whether the recorded result can be regenerated from the study’s own artifacts.',
+      'Close any level that is unavailable or failed to make the result reproducible.'],
+    gates: ['The pre-registered acceptance tests, code-graded against the recorded run.',
+      'Run the tests, or fix the model or thresholds for any that fail.'],
+    sourcing: ['Where the model came from (reuse vs build) and its provenance.',
+      'Prefer reusing an existing module; justify building a new one.']
+  };
+  function _auditExplain(key) {
+    var x = _AUDIT_EXPLAIN[key];
+    if (!x) return '';
+    return '<div class="audit-explain" style="font-size:0.84em;color:var(--text-muted, #64748b);'
+      + 'margin:3px 0 8px;line-height:1.45">' + x[0]
+      + ' <span style="opacity:0.85">→ ' + x[1] + '</span></div>';
+  }
+
   // Returns {state, html} for the #check-group-quality mount's INNER content
   // (the mount div itself keeps its id/class; only its contents are replaced).
   function _qualityCheckGroupHtml(rigor) {
@@ -3830,7 +4154,8 @@
       var reason = (rigor && rigor.reason) || 'could not be computed';
       return {
         state: 'unavailable',
-        html: header + '</div><p class="empty-message">unavailable(' + e(reason) + ')</p>'
+        html: header + '</div>' + _auditExplain('quality')
+          + '<p class="empty-message">unavailable(' + e(reason) + ')</p>'
       };
     }
     var dims = (rigor && rigor.dimensions) || [];
@@ -3852,8 +4177,14 @@
     }
     return {
       state: 'ready',
-      html: header + '<ul class="quality-check-list" style="list-style:none;padding-left:0;margin:8px 0 0 0">'
-        + dims.map(_renderQualityDimension).join('') + '</ul>'
+      // The actionable `gap` dimensions now surface in the "What to close"
+      // action queue at the top of the tab, so the full per-dimension scorecard
+      // collapses to one click here — the header still shows the gap/ok summary.
+      html: header + _auditExplain('quality')
+        + '<details style="margin-top:4px"><summary class="muted" style="cursor:pointer;font-size:0.82em">'
+        + 'Full rigor scorecard (' + dims.length + ' dimension' + (dims.length === 1 ? '' : 's') + ')</summary>'
+        + '<ul class="quality-check-list" style="list-style:none;padding-left:0;margin:8px 0 0 0">'
+        + dims.map(_renderQualityDimension).join('') + '</ul></details>'
     };
   }
 
@@ -4000,36 +4331,64 @@
   // Returns {state, html} for the #check-group-reproducibility mount's INNER
   // content (the mount div itself keeps its id/class; only its contents are
   // replaced) — same contract as _qualityCheckGroupHtml.
+  // Compact chip. study_audit is a STATIC contract check of the study.yaml +
+  // a few disk probes (schema canonical? composite resolves? claimed runs exist
+  // and still re-grade?) — NOT a re-run. For a healthy study it is all-green, so
+  // it collapses to one chip and only expands when something is wrong. A "no
+  // block" result means the slug isn't a top-level studies/<slug> entry (folded
+  // into an arm, renamed, or nested) → "not applicable", never "not reproducible".
   function _reproducibilityCheckGroupHtml(audit) {
     var e = escapeHtmlForTests;
-    var header = '<div class="check-group-header" style="display:flex;align-items:center;'
-      + 'gap:8px;flex-wrap:wrap"><strong>Reproducibility</strong> '
-      + '<span class="muted" style="font-size:0.85em">L0&ndash;L5 audit &mdash; '
-      + '<code>discovery_engine.study_audit</code></span>';
+    var wrap = function (inner) {
+      return '<div class="check-group-header" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
+        + '<strong>Reproducibility contract</strong> '
+        + '<span class="muted" style="font-size:0.82em">static check of the study’s own artifacts &mdash; <code>study_audit</code></span>'
+        + inner + '</div>';
+    };
+    var chip = function (txt, bg, fg) {
+      return ' <span style="margin-left:auto;font-size:0.78em;font-weight:600;padding:2px 10px;border-radius:9999px;'
+        + 'background:' + bg + ';color:' + fg + '">' + txt + '</span>';
+    };
     if (!audit || audit.unavailable) {
-      var reason = (audit && audit.reason) || 'could not be computed';
-      return {
-        state: 'unavailable',
-        html: header + '</div><p class="empty-message">unavailable(' + e(reason) + ')</p>'
-      };
+      var reason = String((audit && audit.reason) || 'could not be computed');
+      if (/no block for/i.test(reason)) {
+        return { state: 'empty',
+          html: wrap(chip('not applicable', 'var(--subtle, #f1f5f9)', 'var(--text-muted, #475569)'))
+            + '<p class="muted" style="font-size:0.82em;margin:7px 0 0">This slug isn’t a top-level '
+            + '<code>studies/&lt;slug&gt;</code> entry, so there’s no contract to check — it was most '
+            + 'likely folded into an arm of another study, renamed, or is nested under an investigation.</p>' };
+      }
+      return { state: 'unavailable',
+        html: wrap(chip('unavailable', 'var(--subtle, #f1f5f9)', 'var(--text-muted, #475569)'))
+          + '<p class="muted" style="font-size:0.82em;margin:7px 0 0">' + e(reason) + '</p>' };
     }
     var checks = audit.checks || [];
     if (!checks.length) {
-      return {
-        state: 'empty',
-        html: header + '</div><p class="empty-message">No L0-L5 checks computed for this study.</p>'
-      };
+      return { state: 'empty', html: wrap(chip('no checks', 'var(--subtle, #f1f5f9)', 'var(--text-muted, #475569)')) };
     }
-    var groups = _groupAuditChecksByLevel(checks);
-    var summaryText = _summarizeAuditLevels(groups);
-    header += summaryText
-      ? ' <span class="muted" style="margin-left:auto;font-size:0.85em">' + e(summaryText) + '</span></div>'
-      : '</div>';
-    return {
-      state: 'ready',
-      html: header + '<ul class="audit-level-list" style="list-style:none;padding-left:0;margin:8px 0 0 0">'
-        + groups.map(_renderAuditLevelGroup).join('') + '</ul>'
-    };
+    var fails = checks.filter(function (c) { return c.status === 'fail'; });
+    var warns = checks.filter(function (c) { return c.status === 'warn'; });
+    var hardFails = fails.filter(function (c) { return c.tier === 'hard'; });
+    var worst = fails.length ? 'fail' : (warns.length ? 'warn' : 'pass');
+    if (worst === 'pass') {
+      return { state: 'ready', html: wrap(chip('✓ contract holds', '#d1fae5', '#065f46')) };
+    }
+    var statusChip = worst === 'fail'
+      ? chip('✗ ' + hardFails.length + ' hard failure' + (hardFails.length === 1 ? '' : 's'), 'var(--err-bg, #fee2e2)', 'var(--err-fg, #991b1b)')
+      : chip('⚠ ' + warns.length + ' warning' + (warns.length === 1 ? '' : 's'), 'var(--warn-bg, #fef3c7)', 'var(--warn-fg, #92400e)');
+    var flagged = fails.concat(warns);
+    var rows = flagged.map(function (c) {
+      var dot = c.status === 'fail' ? 'var(--err-fg, #dc2626)' : '#f59e0b';
+      return '<li style="margin-top:5px;line-height:1.4"><span style="color:' + dot + ';font-weight:700">●</span> '
+        + '<code style="font-size:0.8em">' + e(String(c.level || '')) + '</code> ' + e(String(c.name || ''))
+        + (c.detail ? '<div class="muted" style="margin:2px 0 0 16px;font-size:0.9em">' + e(String(c.detail)) + '</div>' : '')
+        + '</li>';
+    }).join('');
+    return { state: 'ready',
+      html: wrap(statusChip)
+        + '<details open style="margin-top:6px"><summary class="muted" style="cursor:pointer;font-size:0.82em">'
+        + flagged.length + ' check' + (flagged.length === 1 ? '' : 's') + ' to resolve</summary>'
+        + '<ul style="list-style:none;padding-left:0;margin:6px 0 0">' + rows + '</ul></details>' };
   }
 
   var _reproducibilityChecksLoaded = false;
@@ -4116,40 +4475,54 @@
   // Returns {state, html} for the #audit-sufficiency mount's INNER content —
   // same {state, html} contract as _qualityCheckGroupHtml /
   // _reproducibilityCheckGroupHtml.
+  // Compact. test_audit grades the TEST SET's pre-registration rigor from the
+  // authored study.yaml (not the runs), so it reads the same across runs of a
+  // locked suite. Show one gate verdict + ONLY the flagged axes (each with its
+  // "what to fix" detail); roll the met / not-assessable axes into one line
+  // instead of a paragraph each. (workbench feedback: too long / felt pre-rendered)
   function _sufficiencyCheckGroupHtml(report) {
     var e = escapeHtmlForTests;
-    var header = '<div class="check-group-header" style="display:flex;align-items:center;'
-      + 'gap:8px;flex-wrap:wrap"><strong>Sufficiency</strong> '
-      + '<span class="muted" style="font-size:0.85em">is the Test set itself rigorous &mdash; '
-      + '<code>viva_superpowers.test_audit</code></span>';
+    var wrap = function (gateChip) {
+      return '<div class="check-group-header" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
+        + '<strong>Test-suite sufficiency</strong> '
+        + '<span class="muted" style="font-size:0.82em">is the test set itself rigorous &mdash; <code>test_audit</code></span>'
+        + gateChip + '</div>';
+    };
     if (!report || report.unavailable) {
       var reason = (report && report.reason) || 'could not be computed';
-      return {
-        state: 'unavailable',
-        html: header + '</div><p class="empty-message">unavailable(' + e(reason) + ')</p>'
-      };
+      return { state: 'unavailable',
+        html: wrap('') + '<p class="muted" style="font-size:0.82em;margin:7px 0 0">unavailable(' + e(reason) + ')</p>' };
     }
     var gate = String(report.gate || 'pass').toLowerCase();
     var gc = _AUDIT_GATE_COLORS[gate] || _AUDIT_GATE_COLORS.pass;
-    header += ' <span class="outcome-chip" style="margin-left:auto;font-size:0.78em;font-weight:600;'
-      + 'padding:2px 9px;border-radius:9999px;background:' + gc.bg + ';color:' + gc.fg + '">gate: '
-      + e(gate) + '</span></div>';
-    var groups = report.groups || {};
+    var gateChip = ' <span style="margin-left:auto;font-size:0.78em;font-weight:600;padding:2px 10px;border-radius:9999px;'
+      + 'background:' + gc.bg + ';color:' + gc.fg + '">gate: ' + e(gate) + '</span>';
+    var note = '<div class="muted" style="font-size:0.82em;margin:4px 0 2px">Grades the test set’s '
+      + 'pre-registration rigor — read from the authored tests, not the run results.</div>';
     var axes = [];
-    Object.keys(groups).forEach(function(g) {
-      ((groups[g] && groups[g].axes) || []).forEach(function(ax) { axes.push(ax); });
-    });
+    var groups = report.groups || {};
+    Object.keys(groups).forEach(function (g) { ((groups[g] && groups[g].axes) || []).forEach(function (ax) { axes.push(ax); }); });
     if (!axes.length) {
-      return {
-        state: 'empty',
-        html: header + '<p class="empty-message">No sufficiency axes computed for this study.</p>'
-      };
+      return { state: 'empty', html: wrap(gateChip) + note + '<p class="muted" style="font-size:0.85em">No tests to audit yet.</p>' };
     }
-    return {
-      state: 'ready',
-      html: header + '<ul class="audit-axis-list" style="list-style:none;padding-left:0;margin:8px 0 0 0">'
-        + axes.map(_renderAuditSufficiencyAxis).join('') + '</ul>'
-    };
+    var flagged = [], met = 0, na = 0;
+    axes.forEach(function (ax) {
+      var cls = outcomeClass(ax && ax.verdict);
+      if (cls === 'met') met++;
+      else if (cls === 'not-assessable') na++;
+      else flagged.push(ax);
+    });
+    var rollBits = [];
+    if (met) rollBits.push(met + ' met');
+    if (na) rollBits.push(na + ' not assessable');
+    var roll = rollBits.length ? '<div class="muted" style="font-size:0.8em;margin-top:6px">' + e(rollBits.join(' · ')) + '</div>' : '';
+    if (!flagged.length) {
+      return { state: 'ready', html: wrap(gateChip) + note
+        + '<div style="font-size:0.88em;color:var(--ok-fg, #166534);margin-top:4px">✓ no sufficiency gaps — the test set is adequately rigorous.</div>' + roll };
+    }
+    return { state: 'ready', html: wrap(gateChip) + note
+      + '<ul class="audit-axis-list" style="list-style:none;padding-left:0;margin:6px 0 0 0">'
+      + flagged.map(_renderAuditSufficiencyAxis).join('') + '</ul>' + roll };
   }
 
   var _auditSufficiencyLoaded = false;
@@ -4222,7 +4595,8 @@
     var decision = sourcing.decision || '—';
     var modules = Array.isArray(sourcing.modules) ? sourcing.modules : [];
     var reqs = Array.isArray(requires) ? requires : [];
-    var summary = '<div class="sourcing-decision muted" style="font-size:0.9em;margin:6px 0 2px 0">'
+    var summary = _auditExplain('sourcing')
+      + '<div class="sourcing-decision muted" style="font-size:0.9em;margin:6px 0 2px 0">'
       + '<strong style="color:var(--text-muted, #334155)">' + e(decision) + '</strong>'
       + (modules.length ? ' &middot; ' + e(modules.join(', ')) : '')
       + (reqs.length ? ' &nbsp;<span title="required capabilities">requires: ' + e(reqs.join(', ')) + '</span>' : '')
@@ -4331,20 +4705,227 @@
       if (sev.error) counts.push(sev.error + ' error' + (sev.error === 1 ? '' : 's'));
       if (sev.warning) counts.push(sev.warning + ' warning' + (sev.warning === 1 ? '' : 's'));
       if (sev.info) counts.push(sev.info + ' note' + (sev.info === 1 ? '' : 's'));
+      // A ready-to-paste prompt so a human or an agent can act on the gaps directly.
+      var copyText = '[study ' + slug + '] Close these ' + gaps + ' report-linter readiness gap'
+        + (gaps === 1 ? '' : 's') + ':\n'
+        + findings.map(function (f, i) {
+            var fx = f.fix || f.hint || f.suggestion || '';
+            return (i + 1) + '. [' + (f.severity || 'info') + '] ' + (f.message || '')
+              + (f.field_path ? ' (' + f.field_path + ')' : '') + (fx ? '\n   fix: ' + fx : '');
+          }).join('\n');
+      // Collapsed by default when there are many gaps, so the tab reads as a summary, not a wall.
       _setAll(
         '<div style="border:1px solid var(--warn-border, #fde68a);background:var(--warn-bg, #fffbeb);border-radius:8px;padding:12px 14px">'
-        + '<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">'
+        + '<details' + (gaps <= 3 ? ' open' : '') + '>'
+        + '<summary style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;cursor:pointer">'
         + '<strong style="color:' + headColor + ';font-size:1.02em">⚠ ' + gaps + ' readiness gap'
         + (gaps === 1 ? '' : 's') + ' to close</strong>'
         + '<span class="muted" style="font-size:0.82em">' + _esc(counts.join(' · ')) + '</span>'
-        + '<span class="muted" style="font-size:0.82em;margin-left:auto">code-computed — report linter (deterministic)</span>'
-        + '</div>' + groups + '</div>');
+        + '<button type="button" class="audit-copy-gaps" title="Copy the gaps as a prompt an agent can act on" '
+        + 'style="margin-left:auto;font-size:0.8em;padding:2px 9px;border:1px solid var(--border, #cbd5e1);'
+        + 'border-radius:6px;background:var(--surface, #fff);cursor:pointer">⧉ Copy for agent</button>'
+        + '</summary>'
+        + '<div class="muted" style="margin:2px 0 0;font-size:0.78em">code-computed — report linter (deterministic)</div>'
+        + _auditExplain('readiness')
+        + groups + '</details></div>');
+      hosts.forEach(function (h) {
+        var btn = h.querySelector('.audit-copy-gaps');
+        if (!btn) return;
+        btn.addEventListener('click', function (ev) {
+          ev.preventDefault(); ev.stopPropagation();
+          var done = function () { var o = btn.textContent; btn.textContent = '✓ Copied'; setTimeout(function () { btn.textContent = o; }, 1200); };
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(copyText).then(done).catch(done); else done();
+        });
+      });
     }).catch(function () { /* allow retry on next tab open (no host marked done) */ });
   }
   window._renderAuditReadiness = _renderAuditReadiness;
 
+  // ── Audit status strip — the honest headline, read straight off the spec ──
+  // One compact row answering "where does this study stand": the reconciled
+  // confidence, the code-computed verdict (+ its test counts), the severity
+  // gate, and the pins-vs-acceptance split — plus a loud flag when the authored
+  // verdict diverges from the computed one. All fields are server-enriched onto
+  // the spec (study_spec.load_study_detail_spec); this renders them, never
+  // recomputes. (workbench feedback: make the audit a standard status surface.)
+  function _auditChip(label, value, bg, fg, title) {
+    return '<span title="' + (title ? escapeHtmlForTests(title) : '') + '" '
+      + 'style="display:inline-flex;align-items:baseline;gap:6px;font-size:0.82em;'
+      + 'padding:4px 11px;border-radius:9999px;background:' + bg + ';color:' + fg
+      + ';border:1px solid rgba(100,116,139,0.18)' + (title ? ';cursor:help' : '') + '">'
+      + (label ? '<span style="opacity:0.72;font-weight:500">' + label + '</span>' : '')
+      + '<strong>' + value + '</strong></span>';
+  }
+  function _renderAuditStatusStrip(spec) {
+    var host = document.getElementById('audit-status-strip');
+    if (!host || !spec) return;
+    var e = escapeHtmlForTests;
+    var chips = [];
+    var CONF = { accepted: ['#d1fae5', '#065f46'], investigating: ['#dbeafe', '#1e40af'],
+      refuted: ['#fee2e2', '#991b1b'], planned: ['#f1f5f9', '#475569'] };
+    var conf = String(spec.confidence || '').toLowerCase();
+    if (conf) { var cc = CONF[conf] || CONF.planned; chips.push(_auditChip('confidence', e(String(spec.confidence)), cc[0], cc[1],
+      'How settled the conclusion is — Accepted: supported by the evidence · Investigating: still being checked · Refuted: disproven · Planned: not started.')); }
+    var cgv = spec.computed_gate_verdict || {};
+    var VRD = { passed: ['#d1fae5', '#065f46'], failed: ['#fee2e2', '#991b1b'],
+      needs_calibration: ['#fef3c7', '#92400e'], blocked: ['#f1f5f9', '#475569'],
+      not_started: ['#f1f5f9', '#475569'] };
+    var verd = String(cgv.result || '').toLowerCase();
+    if (cgv.result) {
+      var vc = VRD[verd] || VRD.not_started;
+      var cnt = cgv.counts || {};
+      var cp = [];
+      if (cnt.PASS) cp.push(cnt.PASS + ' passed');
+      if (cnt.FAIL) cp.push(cnt.FAIL + ' failed');
+      if (cnt.SKIP) cp.push(cnt.SKIP + ' skipped');
+      chips.push(_auditChip('verdict', e(String(cgv.result).replace(/_/g, ' '))
+        + (cp.length ? ' · ' + cp.join(' · ') : ''), vc[0], vc[1],
+        'The code-computed pass/fail over this study’s acceptance tests, read straight from the recorded run.'));
+    }
+    var g = spec.gate || {};
+    var GT = { pass: ['#d1fae5', '#065f46'], warn: ['#fef3c7', '#92400e'], fail: ['#fee2e2', '#991b1b'] };
+    if (g.status) { var gc2 = GT[g.status] || GT.warn; chips.push(_auditChip('severity gate', e(String(g.status)), gc2[0], gc2[1],
+      'Whether any HARD-severity test mismatched. Only hard mismatches fail; softer drifts warn.')); }
+    var vcs = spec.verdict_count_split || {};
+    if (vcs.label) chips.push(_auditChip('', e(String(vcs.label)), 'var(--subtle, #f8fafc)', 'var(--text-muted, #334155)',
+      'Pins = regression guards (things that should NOT change). Acceptance = the criteria that decide the scientific claim. Shown as passed / total.'));
+    var ps = spec.preregistration_status || {};
+    if (ps.preregistered) chips.push(_auditChip('', 'pre-registered ✓', '#eef2ff', '#3730a3',
+      'The acceptance tests were registered BEFORE the run, so a pass can’t be cherry-picked after seeing the result.'));
+    // Plain-English one-liner: what this status means and whether anything needs doing.
+    var summary;
+    if (cgv.diverges_from_authored) {
+      summary = '⚠ The written verdict and the code-computed one disagree — reconcile them before relying on this result.';
+    } else if (verd === 'passed' && conf === 'accepted') {
+      summary = '✓ Every acceptance criterion passes and the conclusion is accepted — nothing here needs your attention.';
+    } else if (verd === 'passed' && conf === 'investigating') {
+      summary = 'The acceptance criteria pass, but the conclusion is still marked “Investigating” (not locked). Use the gaps below to settle it, or accept it on the Decide tab.';
+    } else if (verd === 'failed') {
+      summary = 'An acceptance criterion failed — the study doesn’t yet support its claim. The gaps below say what to fix.';
+    } else if (verd === 'needs_calibration') {
+      summary = 'Some criteria pass but the model needs calibration before the claim holds — see the gaps below.';
+    } else if (verd === 'blocked' || verd === 'not_started' || !cgv.result) {
+      summary = 'No acceptance criterion has a graded result yet — run the tests (Behavioral tests, below) to establish a verdict.';
+    } else {
+      summary = '';
+    }
+    var strip = '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + chips.join('') + '</div>';
+    if (summary) {
+      strip += '<div style="margin-top:9px;font-size:0.88em;line-height:1.5;color:var(--text, #1e293b)">' + summary + '</div>';
+    }
+    if (!chips.length) {
+      strip = '<div class="muted" style="font-size:0.88em">Not yet evaluated — run the tests to establish a verdict.</div>';
+    }
+    // A small glossary so the terms are learnable in place, not guessed at.
+    var glossary = '<details style="margin-top:9px"><summary class="muted" style="cursor:pointer;font-size:0.78em">What do these mean?</summary>'
+      + '<dl style="margin:6px 0 0;font-size:0.8em;color:var(--text-muted, #475569);line-height:1.5">'
+      + '<div><strong>confidence</strong> — how settled the conclusion is (Accepted / Investigating / Refuted / Planned).</div>'
+      + '<div><strong>verdict</strong> — the code-computed pass/fail over the acceptance tests, from the recorded run.</div>'
+      + '<div><strong>acceptance</strong> — the criteria that decide the scientific claim (passed / total); <strong>pins</strong> are regression guards.</div>'
+      + '<div><strong>severity gate</strong> — fails only on a hard-severity test mismatch; softer drifts warn.</div>'
+      + '<div><strong>pre-registered</strong> — the tests were fixed before the run, so a pass isn’t cherry-picked.</div>'
+      + '</dl></details>';
+    host.innerHTML = '<div style="border:1px solid var(--border, #e2e8f0);background:var(--card, #fff);border-radius:10px;padding:12px 14px">'
+      + '<div style="font-size:0.72em;letter-spacing:0.04em;text-transform:uppercase;color:var(--text-muted, #64748b);margin-bottom:8px">Study status</div>'
+      + strip + glossary + '</div>';
+  }
+  window._renderAuditStatusStrip = _renderAuditStatusStrip;
+
+  // ── Action queue — ONE ranked "what to close" list ───────────────────────
+  // Merges the two actionable, per-study engine signals into a single list a
+  // reviewer (or an agent) can work top-down: the report-linter readiness gaps
+  // (deterministic file-completeness) + the rigor scorecard's `gap` dimensions
+  // (scientific-hygiene to-dos). Errors/gaps first, then warnings, then notes;
+  // each item names what to fix, with one "Copy for agent" for the whole queue.
+  // Replaces the standalone readiness block as the Audit tab's actionable core.
+  function _renderAuditActionQueue(spec) {
+    var hosts = ['audit-readiness', 'decide-readiness']
+      .map(function (id) { return document.getElementById(id); })
+      .filter(function (h) { return h && !h._queueDone; });
+    if (!hosts.length) return;
+    var setAll = function (html) { hosts.forEach(function (h) { h.innerHTML = html; h._queueDone = true; }); };
+    var slug = hosts[0].getAttribute('data-slug') || (spec && spec.name) || studyName() || '';
+    Promise.all([
+      _reportLint().catch(function () { return { findings: [] }; }),
+      fetch(_assuranceUrl('study-rigor', slug), { headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.json(); }).catch(function () { return {}; })
+    ]).then(function (res) {
+      var lint = res[0] || {}; var rigor = res[1] || {};
+      var items = [];
+      (lint.findings || []).filter(function (f) { return (f.study || '') === slug; }).forEach(function (f) {
+        var sev = f.severity || 'info';
+        items.push({ rank: sev === 'error' ? 0 : (sev === 'warning' ? 1 : 2), sev: sev,
+          source: 'readiness', label: f.message || '', fix: f.fix || f.hint || f.suggestion || '', field: f.field_path || '' });
+      });
+      (rigor.dimensions || []).forEach(function (d) {
+        if (String(d.severity || '').toLowerCase() !== 'gap') return;
+        items.push({ rank: 0, sev: 'gap', source: 'rigor',
+          label: (d.label || d.id || ''), fix: d.detail || '', field: '' });
+      });
+      if (!items.length) {
+        setAll('<div style="display:flex;align-items:center;gap:8px;padding:10px 13px;border:1px solid #bbf7d0;'
+          + 'background:var(--ok-bg, #f0fdf4);border-radius:8px;font-size:0.9em;color:var(--ok-fg, #166534)">'
+          + '<strong>✓ Nothing to close</strong><span>No readiness gaps or rigor gaps — this study is review-ready.</span></div>');
+        return;
+      }
+      items.sort(function (a, b) { return a.rank - b.rank; });
+      var toClose = items.filter(function (i) { return i.rank < 2; }).length;
+      var notes = items.length - toClose;
+      var sevDot = function (i) {
+        return (i.sev === 'error' || i.sev === 'gap') ? 'var(--err-fg, #dc2626)'
+          : (i.sev === 'warning' ? '#f59e0b' : 'var(--info-fg, #3b82f6)');
+      };
+      var srcTag = function (i) {
+        return '<code style="font-size:0.72em;color:var(--text-muted, #94a3b8)">' + _esc(i.source)
+          + (i.sev === 'gap' ? '·gap' : (i.sev === 'error' ? '·error' : (i.sev === 'warning' ? '·warn' : '·note'))) + '</code>';
+      };
+      var rows = items.map(function (i) {
+        var loc = i.field ? ' <code style="font-size:0.78em;color:var(--text-muted, #94a3b8)">' + _esc(i.field) + '</code>' : '';
+        return '<li style="margin-top:6px;line-height:1.4"><span style="color:' + sevDot(i) + ';font-weight:700">●</span> '
+          + srcTag(i) + ' ' + _esc(i.label) + loc
+          + (i.fix ? '<div class="muted" style="margin:2px 0 0 18px;font-size:0.92em">→ ' + _esc(i.fix) + '</div>' : '')
+          + '</li>';
+      }).join('');
+      var copyText = '[study ' + slug + '] Close these ' + toClose + ' audit item'
+        + (toClose === 1 ? '' : 's') + ':\n'
+        + items.map(function (i, n) {
+            return (n + 1) + '. [' + i.source + '/' + i.sev + '] ' + i.label
+              + (i.field ? ' (' + i.field + ')' : '') + (i.fix ? '\n   fix: ' + i.fix : '');
+          }).join('\n');
+      var headColor = items.some(function (i) { return i.sev === 'error' || i.sev === 'gap'; })
+        ? 'var(--err-fg, #dc2626)' : 'var(--warn-fg, #92400e)';
+      var countBits = [];
+      if (toClose) countBits.push(toClose + ' to close');
+      if (notes) countBits.push(notes + ' note' + (notes === 1 ? '' : 's'));
+      setAll(
+        '<div style="border:1px solid var(--warn-border, #fde68a);background:var(--warn-bg, #fffbeb);border-radius:8px;padding:12px 14px">'
+        + '<details' + (toClose <= 3 ? ' open' : '') + '>'
+        + '<summary style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;cursor:pointer">'
+        + '<strong style="color:' + headColor + ';font-size:1.02em">⚑ What to close</strong>'
+        + '<span class="muted" style="font-size:0.82em">' + _esc(countBits.join(' · ')) + '</span>'
+        + '<button type="button" class="audit-copy-gaps" title="Copy the queue as a prompt an agent can act on" '
+        + 'style="margin-left:auto;font-size:0.8em;padding:2px 9px;border:1px solid var(--border, #cbd5e1);'
+        + 'border-radius:6px;background:var(--surface, #fff);cursor:pointer">⧉ Copy for agent</button>'
+        + '</summary>'
+        + '<div class="muted" style="margin:2px 0 0;font-size:0.78em">readiness gaps (report linter) + rigor gaps (scorecard) — the actionable items, ranked</div>'
+        + '<ul style="margin:6px 0 0;padding:0;list-style:none">' + rows + '</ul>'
+        + '</details></div>');
+      hosts.forEach(function (h) {
+        var btn = h.querySelector('.audit-copy-gaps');
+        if (!btn) return;
+        btn.addEventListener('click', function (ev) {
+          ev.preventDefault(); ev.stopPropagation();
+          var done = function () { var o = btn.textContent; btn.textContent = '✓ Copied'; setTimeout(function () { btn.textContent = o; }, 1200); };
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(copyText).then(done).catch(done); else done();
+        });
+      });
+    }).catch(function () { /* allow retry on next tab open */ });
+  }
+  window._renderAuditActionQueue = _renderAuditActionQueue;
+
   function _loadAudit(spec) {
-    _renderAuditReadiness(spec);
+    _renderAuditStatusStrip(spec);
+    _renderAuditActionQueue(spec);
     _loadAuditSufficiency(spec);
     _loadQualityChecks(spec);
     _loadReproducibilityChecks(spec);
@@ -4583,7 +5164,8 @@
     }
 
     var e = escapeHtmlForTests;
-    var html = '<div style="font-weight:600">' + passed + '/' + total + ' gates passed</div>';
+    var html = '<div style="font-weight:600">' + passed + '/' + total + ' gates passed</div>'
+      + _auditExplain('gates');
 
     // Task 4.2 (fixed): tie Tests to the Decision — a short line naming the
     // pipeline_gate's proceed condition and the SAME 3-state gate status
@@ -4917,10 +5499,6 @@
 
   function loadTestsTab(spec) {
     var cfg = (spec && spec.tests) || {};
-    var autoEl = document.getElementById('tests-auto-discover');
-    var dsEl = document.getElementById('tests-data-source');
-    if (autoEl) autoEl.textContent = String(cfg.auto_discover !== undefined ? cfg.auto_discover : true);
-    if (dsEl) dsEl.textContent = cfg.data_source || 'latest_run';
     var summary = document.getElementById('tests-summary');
     if (!summary) return;
 
@@ -4962,7 +5540,7 @@
         ' <span class="muted">(' + ((lr.duration_s || 0).toFixed(2)) + 's' +
         (lr.timestamp ? ', ' + lr.timestamp : '') + ')</span>';
     } else {
-      summary.textContent = '— no test results yet — click "Run tests" to execute them or check the runs[] section in study.yaml';
+      summary.textContent = 'Not run yet — click "Run tests" to grade the acceptance tests against the latest run.';
     }
 
     // Severity-aware study gate (spec.gate from run_dir/report.json): a single
@@ -5721,6 +6299,19 @@
       var _ev = new URLSearchParams(window.location.search).get('ev');
       if (_ev) _gotoEvidence(_ev);
     } catch (_e2) { /* ignore */ }
+    // Embedded in the Study tab? Reveal the inline "← Back" in the header and
+    // wire it to the parent panel's studies list (same-origin iframe, so
+    // window.parent.StudyPanel is reachable). Hidden on a standalone page.
+    try {
+      var _bk = document.getElementById('study-back-embed');
+      if (_bk && window.parent && window.parent !== window &&
+          window.parent.StudyPanel && typeof window.parent.StudyPanel.backToList === 'function') {
+        _bk.style.display = 'inline-flex';
+        _bk.addEventListener('click', function () {
+          try { window.parent.StudyPanel.backToList(); } catch (e) { /* ignore */ }
+        });
+      }
+    } catch (_e3) { /* cross-origin / no parent — leave Back hidden */ }
   }
 
   // ── item 69 — baseline composite select: populate from the live registry,
