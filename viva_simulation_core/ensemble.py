@@ -42,6 +42,14 @@ class EnsembleRequest:
     bounds: dict | None = None
     max_workers: int | None = None
 
+    def __post_init__(self):
+        def positive(x):
+            return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and x > 0
+        if not positive(self.duration):
+            raise ValueError(f"duration must be a positive number, got {self.duration!r}")
+        if not positive(self.interval):
+            raise ValueError(f"interval must be a positive number, got {self.interval!r}")
+
 
 @dataclass
 class EnsembleResult:
@@ -94,15 +102,16 @@ def _run_member(member: EnsembleMember, req: EnsembleRequest) -> dict:
             model_format=member.model_format,
         )
         out = simulate(member.model, sreq)
+        v = out.verification
+        row = {"results": {k: list(map(float, vals)) for k, vals in out.results.items()},
+               "wall_s": float(out.wall_s),
+               "verification": v.as_dict() if hasattr(v, "as_dict") else dict(v),
+               "error": None}
     except Exception as e:  # a failing member must never abort the ensemble
         return {"results": None, "wall_s": time.perf_counter() - t0,
                 "verification": {"ran": False, "finite": False, "admissible": None},
                 "error": f"{type(e).__name__}: {e}"}
-    v = out.verification
-    return {"results": {k: list(map(float, vals)) for k, vals in out.results.items()},
-            "wall_s": float(out.wall_s),
-            "verification": v.as_dict() if hasattr(v, "as_dict") else dict(v),
-            "error": None}
+    return row
 
 
 _RESERVED = ("time", "member", "ran", "finite", "admissible")
@@ -159,6 +168,7 @@ def _assemble_dataset(members: list[EnsembleMember], rows: list[dict], req: Ense
         ok = True
         for o in obs:
             if o not in res:
+                ok = False  # a member with a hole in the cube must not pass the finite gate
                 continue
             a = np.asarray(res[o], dtype=float)
             if not np.isfinite(a).all():

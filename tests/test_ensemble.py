@@ -135,3 +135,37 @@ def test_parallel_matches_serial(tmp_path):
     simulate_ensemble(members, EnsembleRequest(**{**req.__dict__, "max_workers": 1}), out_uri=str(a))
     simulate_ensemble(members, EnsembleRequest(**{**req.__dict__, "max_workers": 4}), out_uri=str(b))
     np.testing.assert_allclose(xr.open_zarr(a)["S1"].values, xr.open_zarr(b)["S1"].values)
+
+
+# ---- final-review fixes -----------------------------------------------------
+def test_missing_observable_clears_finite_flag(tmp_path, monkeypatch):
+    outs = iter([_fake_out({"time": [0.0, 1.0], "A": [1.0, 2.0], "B": [3.0, 4.0]}),
+                 _fake_out({"time": [0.0, 1.0], "A": [5.0, 6.0]})])
+    monkeypatch.setattr(_contract, "simulate", lambda *a, **k: next(outs))
+    out = str(tmp_path / "e.zarr")
+    simulate_ensemble([EnsembleMember(model="x"), EnsembleMember(model="y")],
+                      EnsembleRequest(duration=1, interval=1, observables=None, max_workers=1),
+                      out_uri=out)
+    ds = xr.open_zarr(out)
+    assert np.isnan(ds["B"].isel(member=1).values).all()
+    assert bool(ds["finite"].isel(member=0)) and not bool(ds["finite"].isel(member=1))
+
+
+def test_uncoercible_result_is_contained(tmp_path, monkeypatch):
+    outs = iter([_fake_out({"time": [0.0, 1.0], "A": [1.0, None]}),
+                 _fake_out({"time": [0.0, 1.0], "A": [1.0, 2.0]})])
+    monkeypatch.setattr(_contract, "simulate", lambda *a, **k: next(outs))
+    out = str(tmp_path / "e.zarr")
+    res = simulate_ensemble([EnsembleMember(model="x"), EnsembleMember(model="y")],
+                            EnsembleRequest(duration=1, interval=1, observables=["A"], max_workers=1),
+                            out_uri=out)
+    ds = xr.open_zarr(out)
+    assert not bool(ds["ran"].isel(member=0)) and bool(ds["ran"].isel(member=1))
+    assert np.isnan(ds["A"].isel(member=0).values).all()
+    assert res.members[0]["error"]
+
+
+@pytest.mark.parametrize("kw", [{"interval": 0}, {"interval": -1}, {"duration": 0}])
+def test_request_time_window_validated(kw):
+    with pytest.raises(ValueError):
+        EnsembleRequest(**kw)
