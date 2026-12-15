@@ -2,7 +2,7 @@
 name = "simulation-core"
 version = "0.0.0"
 description = "Process-bigraph research workspace"
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.14"
 dependencies = [
     # Floor: 1.8.5 ships the composite `core_extensions` mechanism (1.8.0) the
     # dashboard relies on AND the emitter fix (#217) + `requests`/`fire` server
@@ -31,7 +31,7 @@ dependencies = [
     # serve` CLI invoked by scripts/serve.sh. Direct git ref (not on PyPI) so a
     # plain `pip install` resolves it; an @<sha> pin, never a branch (a branch pin
     # makes uv inject a credential and crash the publish runner — AmbiguousAuthority).
-    "vivarium-workbench @ git+https://github.com/vivarium-collective/vivarium-workbench.git@cd6258699f61674021b24a15e7d93cea4c5c5d0a",
+    "vivarium-workbench @ git+https://github.com/vivarium-collective/vivarium-workbench.git@9c4b990422ab2a280876bdc44a942bd2123cb56f",
     # viva-emitters is on PyPI; the emitter infra is framework-level (base).
     "viva-emitters",
     # The viva-sim / simulation-core CLI entrypoints import these at import time.
@@ -62,7 +62,7 @@ tellurium = ["viva-tellurium @ git+https://github.com/vivarium-collective/viva-t
 copasi    = ["viva-copasi @ git+https://github.com/vivarium-collective/viva-copasi.git@aa612b6c9b4b163c9b07c76ceb901679e36a4df5"]
 biogears  = ["viva-biogears @ git+https://github.com/vivarium-collective/viva-biogears@f11463111dfbd96c2317d5a1ef2b4cbabcd9b949"]
 surrogate = ["viva-torch @ git+https://github.com/vivarium-collective/viva-torch@bf1ebcca8bfa9f83b8d79ae0b4438a75376b59b5"]
-rust      = ["viva-core @ git+https://github.com/vivarium-collective/viva-rust-core@154d94c2f30050715e87aa89af2b93b04d5f77b7"]
+rust      = ["viva-rust-core @ git+https://github.com/vivarium-collective/viva-rust-core@a43f6bacc94dd10f41d26fb94a3139cb0869c508"]
 # julia — DifferentialEquations.jl via juliacall (JuliaDiffEqProcess). Heavy: juliacall
 # downloads a private Julia + precompiles the Julia stack on first import, and that
 # native runtime can conflict with other native simulator libs (COPASI/roadrunner) in
@@ -110,8 +110,8 @@ packages = ["viva_simulation_core"]
 # They stay, one entry per line with `rev = "<sha>"`, because praenora-runtime-pyenv's
 # configuration reads them from this file (praenora_pyenv_check_sources). Keep each equal to
 # its override; tests/test_pins.py fails if they differ.
-viva-superpowers = { git = "https://github.com/vivarium-collective/viva-superpowers.git", rev = "a6379523c7e435affbe2f81fe698adaf5d781aac" }
-viva-workspace = { git = "https://github.com/vivarium-collective/viva-workspace.git", rev = "7ad2eb1a43bbb502158a69982c608f5aa66a1de6" }
+viva-superpowers = { git = "https://github.com/vivarium-collective/viva-superpowers.git", rev = "18caf52de58197094acb6a031da13cd4b30cf698" }
+viva-workspace = { git = "https://github.com/vivarium-collective/viva-workspace.git", rev = "4331ef7cb9078eb675a05621abb815e01262cba9" }
 
 [tool.uv]
 # First-party engine + workbench deps are pinned as @<sha> direct git references
@@ -130,11 +130,16 @@ viva-workspace = { git = "https://github.com/vivarium-collective/viva-workspace.
 # require engine-core@main: pin each to a commit. An override replaces the whole
 # requirement, so viva-superpowers keeps the [evaluator] extra workbench asks for.
 override-dependencies = [
-  "vivarium-workbench @ git+https://github.com/vivarium-collective/vivarium-workbench.git@cd6258699f61674021b24a15e7d93cea4c5c5d0a",
+  "vivarium-workbench @ git+https://github.com/vivarium-collective/vivarium-workbench.git@9c4b990422ab2a280876bdc44a942bd2123cb56f",
+  # Force the whole graph onto bigraph-schema 1.9.x: the current workbench requires
+  # >=1.9.1, while viva-biogears still caps <1.8.4 on every pushed ref. Overriding
+  # here (not re-pinning biogears) keeps the delicate native pybiogears pairing
+  # untouched; biogears-under-1.9.x is verified separately by running it.
+  "bigraph-schema>=1.9.1",
   "viva-tellurium @ git+https://github.com/vivarium-collective/viva-tellurium@7490aa2d6973f130553882bc06c338264a4c89bd",
-  "viva-superpowers[evaluator] @ git+https://github.com/vivarium-collective/viva-superpowers.git@a6379523c7e435affbe2f81fe698adaf5d781aac",
+  "viva-superpowers[evaluator] @ git+https://github.com/vivarium-collective/viva-superpowers.git@18caf52de58197094acb6a031da13cd4b30cf698",
   "viva-basic-processes @ git+https://github.com/vivarium-collective/viva-basic-processes.git@6df549394fbbc1a513acf0b2fbcde731ec6024d2",
-  "viva-workspace @ git+https://github.com/vivarium-collective/viva-workspace.git@7ad2eb1a43bbb502158a69982c608f5aa66a1de6",
+  "viva-workspace @ git+https://github.com/vivarium-collective/viva-workspace.git@4331ef7cb9078eb675a05621abb815e01262cba9",
   "engine-core @ git+https://github.com/vivarium-collective/engine-core.git@161b42a3add84468a673dd620972bb1e610f1978",
 ]
 

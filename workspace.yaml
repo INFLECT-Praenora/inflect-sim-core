@@ -54,9 +54,9 @@ imports:
     ref: "bf1ebcca8bfa9f83b8d79ae0b4438a75376b59b5"
     mode: reference
     description: "PyTorch learned surrogate engine. Optional extra: surrogate."
-  viva-core:
+  viva-rust-core:
     source: "git+https://github.com/vivarium-collective/viva-rust-core"
-    ref: "154d94c2f30050715e87aa89af2b93b04d5f77b7"
+    ref: "a43f6bacc94dd10f41d26fb94a3139cb0869c508"
     mode: reference
     description: "Rust (viva-core) execution backend. Optional extra: rust."
   viva-impulse:

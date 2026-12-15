@@ -9,7 +9,7 @@ Every simulation ENGINE wrapper is an **optional** install (see the
     copasi       [copasi]              COPASI (exact SBML, via basico)
     biogears     [biogears]            BioGears 8.2.0 (C++ whole-body physiology)
     surrogate    [surrogate]           PyTorch learned surrogate (viva-torch)
-    rust         [rust]                viva-core (Rust execution backend)
+    rust         [rust]                viva-rust-core (Rust execution backend)
     julia        [julia]               Julia DifferentialEquations.jl (exact ODE)
 
 A bare ``pip install simulation-core`` pulls in **no** engine — just the
@@ -38,7 +38,7 @@ _ENGINES: dict[str, tuple[str, str, str]] = {
     "copasi": ("viva_copasi", "copasi", "COPASI (exact SBML, via basico)"),
     "biogears": ("viva_biogears", "biogears", "BioGears 8.2.0 (C++ whole-body physiology)"),
     "surrogate": ("viva_torch", "surrogate", "PyTorch learned surrogate"),
-    "rust": ("viva_core", "rust", "viva-core (Rust execution backend)"),
+    "rust": ("viva_rust_core", "rust", "viva-core (Rust execution backend)"),
     "julia": ("viva_julia_diffeqs", "julia", "Julia DifferentialEquations.jl (exact ODE)"),
     "impulse": ("viva_impulse", "impulse",
                 "viva-impulse (hybrid continuous + discrete-event simulator: events as "
