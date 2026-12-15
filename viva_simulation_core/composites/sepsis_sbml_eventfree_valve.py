@@ -35,11 +35,10 @@ interval count rather than the per-call step budget for long horizons.
 """
 from __future__ import annotations
 
-from pathlib import Path
-
 from process_bigraph.composite_generator import composite_generator
 
 from viva_simulation_core.core import build_core
+from viva_simulation_core.composites._sepsis_sources import SEPSIS_SOURCES
 from viva_simulation_core.engines import require as require_engine
 # Shared with the full model — same observables, same emitter extraction.
 from viva_simulation_core.composites.sepsis_sbml import (  # noqa: F401 (re-export)
@@ -47,8 +46,7 @@ from viva_simulation_core.composites.sepsis_sbml import (  # noqa: F401 (re-expo
     extract_observables,
 )
 
-SBML_PATH = (Path(__file__).resolve().parents[2] / 'workspace' / 'investigations'
-             / 'biogears-sbml-sepsis' / 'sources' / 'proto_valve.xml')
+SBML_PATH = SEPSIS_SOURCES / 'proto_valve.xml'
 
 
 @composite_generator(

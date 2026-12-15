@@ -93,7 +93,10 @@ registered; the reference-mode skip in `core.py` is untested.
 (`sepsis_sbml`, `sepsis_sbml_eventfree_valve`, `sepsis_cosim`, `sepsis_hybrid`, `lotka_volterra`) and calls
 `models_db.register_all()`, which registers each curated model as `modelsdb_<slug>` (hyphens to underscores;
 naming is done in `inflect_models_db.bigraph`), or does nothing without the database. The sepsis composites
-read their SBML from `workspace/investigations/biogears-sbml-sepsis/sources/`.
+read their SBML from `workspace/investigations/biogears-sbml-sepsis/sources/` in a checkout; a wheel has no
+`workspace/`, so `pyproject.toml`'s `[tool.hatch.build.targets.wheel.force-include]` copies those files into the package
+and `composites/_sepsis_sources.py` resolves which copy to read. A new file a composite loads must be added to that
+table (`tests/test_wheel_model_sources.py` builds a real wheel and runs the composites from it).
 
 **Orchestration is not the simulator.** `orchestration.py` (`catalog`/`call`/`connect`/`run`/`serve`, over
 `api/workflow.py` + `serving.py`) is re-exported for backward compatibility only; new run paths go through

@@ -29,20 +29,18 @@ Requires the ``impulse`` engine (viva-impulse) and ``tellurium``.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from process_bigraph.composite_generator import composite_generator
 
 from viva_simulation_core.core import build_core
+from viva_simulation_core.composites._sepsis_sources import SEPSIS_SOURCES
 from viva_simulation_core.engines import require as require_engine
 
-_SOURCES = (Path(__file__).resolve().parents[2] / 'workspace' / 'investigations'
-            / 'biogears-sbml-sepsis' / 'sources')
-EVENTFREE_SBML_PATH = _SOURCES / 'proto_valve_eventfree.xml'
+EVENTFREE_SBML_PATH = SEPSIS_SOURCES / 'proto_valve_eventfree.xml'
 # The discrete layer is GENERATED from the model: extract_hybrid_events.py runs
 # viva_impulse.extract over proto_valve.xml and writes these specs (thresholds, the
 # severity-dependent seed formula). Re-run that script if the model changes.
-EVENTS_SPEC_PATH = _SOURCES / 'sepsis_events.json'
+EVENTS_SPEC_PATH = SEPSIS_SOURCES / 'sepsis_events.json'
 
 
 def _lifted_spec(kind: str) -> dict:

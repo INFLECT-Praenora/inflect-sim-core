@@ -105,6 +105,16 @@ allow-direct-references = true
 [tool.hatch.build.targets.wheel]
 packages = ["viva_simulation_core"]
 
+# The model files the sepsis composites load. They live in the workspace, next to their provenance; a wheel has no
+# workspace/, so they are copied into the package (read by viva_simulation_core/composites/_sepsis_sources.py).
+# An editable install gets the copy in site-packages too, unused: the package resolves to the checkout there.
+# A new file a composite loads must be listed here; tests/test_wheel_model_sources.py checks the wheel against this table.
+[tool.hatch.build.targets.wheel.force-include]
+"workspace/investigations/biogears-sbml-sepsis/sources/biogears_sepsis.xml" = "viva_simulation_core/composites/_data/biogears-sbml-sepsis/biogears_sepsis.xml"
+"workspace/investigations/biogears-sbml-sepsis/sources/proto_valve.xml" = "viva_simulation_core/composites/_data/biogears-sbml-sepsis/proto_valve.xml"
+"workspace/investigations/biogears-sbml-sepsis/sources/proto_valve_eventfree.xml" = "viva_simulation_core/composites/_data/biogears-sbml-sepsis/proto_valve_eventfree.xml"
+"workspace/investigations/biogears-sbml-sepsis/sources/sepsis_events.json" = "viva_simulation_core/composites/_data/biogears-sbml-sepsis/sepsis_events.json"
+
 [tool.uv.sources]
 # uv ignores these for transitive-only packages (the real pins are the overrides below).
 # They stay, one entry per line with `rev = "<sha>"`, because praenora-runtime-pyenv's
