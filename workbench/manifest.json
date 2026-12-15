@@ -1,1 +1,1 @@
-{"repo": "https://github.com/INFLECT-Praenora/inflect-sim-core", "commit": "499dc90ca67c8f499c5e42765ef46379e988d32a", "branch": "main", "workspace": "simulation-core", "lockfile": "uv.lock@8d9ee45ae2c1", "results": {"runs": []}, "simulator_id": null}
+{"repo": "https://github.com/INFLECT-Praenora/inflect-sim-core", "commit": "978dd7153a0d0d40821515dbd2b8bf70d83f8892", "branch": "main", "workspace": "simulation-core", "lockfile": "uv.lock@d3c4a0f3d6d0", "results": {"runs": []}, "simulator_id": null}
