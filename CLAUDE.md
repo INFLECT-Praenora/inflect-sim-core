@@ -148,7 +148,7 @@ hand.
   so today's pair is recorded rather than derivable); keep the extra plain `viva-biogears`, never
   `viva-biogears[engine]` (that adds a second pybiogears source); `uv lock`; rebuild pybiogears at that commit
   and run the BioGears smoke test (both in `README.md`). A move also stops praenora-runtime-pyenv's build until
-  it re-locks, and 0.1.2 caps `bigraph-schema` below 1.8.4: see `docs/design/prebuilt-image.md`.
+  it re-locks, and 0.1.2 and later cap `bigraph-schema` below 1.8.4: see `docs/design/prebuilt-image.md`.
 - **Engine extras ↔ `workspace.yaml` imports** (`tests/test_engine_imports_declared.py`): every `viva-*` extra
   must be declared in `imports:` with `mode: reference`. The test ignores non-`viva-*` packages
   (inflect-models-db) and does not compare refs; `tests/test_pins.py` does.
