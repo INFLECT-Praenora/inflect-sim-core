@@ -60,6 +60,7 @@ __all__ = [
     # simulator identity
     "simulate", "SimulationRequest", "SimulationResult", "VerificationReport", "SimulationFailed",
     "composites", "models_db",
+    "simulate_ensemble", "EnsembleMember", "EnsembleRequest", "EnsembleResult",
     # legacy orchestration facade (demoted; see orchestration.py)
     "catalog", "call", "connect", "run", "serve",
 ]
@@ -69,6 +70,9 @@ def __getattr__(name: str) -> Any:  # lazy access to the contract dataclasses + 
     if name in ("SimulationRequest", "SimulationResult", "VerificationReport", "SimulationFailed"):
         from . import contract
         return getattr(contract, name)
+    if name in ("simulate_ensemble", "EnsembleMember", "EnsembleRequest", "EnsembleResult"):
+        from . import ensemble
+        return getattr(ensemble, name)
     if name == "models_db":
         from . import models_db
         return models_db

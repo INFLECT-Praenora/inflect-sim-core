@@ -165,8 +165,47 @@ def runtime_app() -> Any:
             return JSONResponse({"error": "internal error while running the model (see the server log)",
                                  "kind": type(e).__name__}, status_code=500)
 
+    async def _simulate_ensemble(request):
+        from .contract import SimulationFailed, _looks_like_path
+        from .ensemble import EnsembleMember, EnsembleRequest, simulate_ensemble
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"error": "request body must be JSON"}, status_code=400)
+        if not isinstance(body, dict) or "members" not in body:
+            return JSONResponse({"error": "body needs a 'members' list"}, status_code=400)
+        if not body.get("out_uri") or not isinstance(body["out_uri"], str):
+            return JSONResponse({"error": "body needs an 'out_uri' string"}, status_code=400)
+        raw = body["members"]
+        if not isinstance(raw, list) or not raw:
+            return JSONResponse({"error": "'members' must be a non-empty list", "kind": "ValueError"},
+                                status_code=422)
+        member_fields = {f.name for f in dataclasses.fields(EnsembleMember)}
+        members = []
+        for m in raw:
+            if not isinstance(m, dict) or not isinstance(m.get("model"), str) or not m["model"]:
+                return JSONResponse({"error": "each member needs a 'model' string", "kind": "ValueError"},
+                                    status_code=422)
+            if _looks_like_path(m["model"]):
+                return JSONResponse({"error": "member model must be inline SBML/Antimony text, a registered "
+                                              "composite id or a curated-model slug; the service does not read files",
+                                     "kind": "ValueError"}, status_code=422)
+            members.append(EnsembleMember(**{k: v for k, v in m.items() if k in member_fields}))
+        req_fields = {f.name for f in dataclasses.fields(EnsembleRequest)}
+        try:
+            req = EnsembleRequest(**{k: body[k] for k in req_fields if k in body})
+            result = simulate_ensemble(members, req, out_uri=body["out_uri"])
+            return JSONResponse(result.as_dict())
+        except (ValueError, RuntimeError, SimulationFailed) as e:
+            return JSONResponse({"error": str(e), "kind": type(e).__name__}, status_code=422)
+        except Exception as e:
+            _log.exception("POST /simulate_ensemble failed")
+            return JSONResponse({"error": "internal error while running the ensemble (see the server log)",
+                                 "kind": type(e).__name__}, status_code=500)
+
     return Starlette(routes=[
         Route("/health", _health, methods=["GET"]),
         Route("/catalog", _catalog, methods=["GET"]),
         Route("/simulate", _simulate, methods=["POST"]),
+        Route("/simulate_ensemble", _simulate_ensemble, methods=["POST"]),
     ])
