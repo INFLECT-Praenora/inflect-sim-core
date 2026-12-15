@@ -2548,6 +2548,7 @@ dependencies = [
     { name = "rich" },
     { name = "typer" },
     { name = "viva-emitters" },
+    { name = "viva-tellurium" },
     { name = "vivarium-workbench" },
 ]
 
@@ -2559,7 +2560,6 @@ all = [
     { name = "viva-copasi" },
     { name = "viva-pysces" },
     { name = "viva-rust-core" },
-    { name = "viva-tellurium" },
     { name = "viva-torch" },
 ]
 amici = [
@@ -2592,7 +2592,6 @@ rust = [
 ]
 sbml = [
     { name = "viva-copasi" },
-    { name = "viva-tellurium" },
 ]
 serve = [
     { name = "starlette" },
@@ -2600,9 +2599,6 @@ serve = [
 ]
 surrogate = [
     { name = "viva-torch" },
-]
-tellurium = [
-    { name = "viva-tellurium" },
 ]
 
 [package.metadata]
@@ -2634,7 +2630,7 @@ requires-dist = [
     { name = "viva-julia-diffeqs", marker = "extra == 'julia'", git = "https://github.com/vivarium-collective/viva-julia-diffeqs?rev=1d016ce705fc4a76760904eeac3096f1d5da273e" },
     { name = "viva-pysces", marker = "extra == 'pysces'", git = "https://github.com/vivarium-collective/viva-pysces?rev=1080301577da58b859d738cff088f02248e37e67" },
     { name = "viva-rust-core", marker = "extra == 'rust'", git = "https://github.com/vivarium-collective/viva-rust-core?rev=a43f6bacc94dd10f41d26fb94a3139cb0869c508" },
-    { name = "viva-tellurium", marker = "extra == 'tellurium'", git = "https://github.com/vivarium-collective/viva-tellurium?rev=7490aa2d6973f130553882bc06c338264a4c89bd" },
+    { name = "viva-tellurium", git = "https://github.com/vivarium-collective/viva-tellurium?rev=7490aa2d6973f130553882bc06c338264a4c89bd" },
     { name = "viva-torch", marker = "extra == 'surrogate'", git = "https://github.com/vivarium-collective/viva-torch?rev=bf1ebcca8bfa9f83b8d79ae0b4438a75376b59b5" },
     { name = "vivarium-workbench", git = "https://github.com/vivarium-collective/vivarium-workbench.git?rev=ed425ee7e2a12178f668e0ed6300c0bfebff264a" },
 ]
