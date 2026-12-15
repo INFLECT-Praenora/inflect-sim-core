@@ -4,15 +4,18 @@ created: "2026-11-16"
 plugin_version: 0.4.16
 package_path: viva_simulation_core
 
-# Runtime config. Force the reliable per-step SQLite emitter. The framework
-# default emitter (xarray/zarr) under-fills its size-3 async buffer
-# non-deterministically for these interval-chunked SBML runs, so the recorded
-# history comes back shorter than the executed ticks and run_runner rejects the
-# run as "run truncated" — nothing lands in studies/<slug>/runs.db, which is why
-# every sepsis study showed an empty Simulations tab. SQLite records every tick
-# durably, so runs are actually recorded.
+# Runtime config. The XArray (zarr) emitter is the default: it records every
+# executed tick for these interval-chunked SBML runs and lands a zarr store that
+# downstream UQ reads directly. The earlier size-3 async-buffer truncation that
+# forced sqlite (recorded history shorter than executed ticks, so run_runner
+# rejected the run as "run truncated" and the Simulations tab was empty) was
+# fixed upstream and no longer reproduces at viva-emitters >= 0.4.8 — verified by
+# tests/test_default_emitter.py (short runs through the real composite.run path
+# keep every tick). The framework's own empty-store guard remains and falls back
+# to sqlite if a store ever lands data-less, so the default can never silently
+# yield nothing. Set default_emitter: sqlite to force per-step SQLite instead.
 runtime:
-  default_emitter: sqlite
+  default_emitter: xarray
 
 # Imported modules this workspace integrates. The optional simulation-engine
 # wrappers are declared here so the catalog (Repositories tab) shows every engine

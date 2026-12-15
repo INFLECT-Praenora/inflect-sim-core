@@ -32,8 +32,11 @@ dependencies = [
     # plain `pip install` resolves it; an @<sha> pin, never a branch (a branch pin
     # makes uv inject a credential and crash the publish runner — AmbiguousAuthority).
     "vivarium-workbench @ git+https://github.com/vivarium-collective/vivarium-workbench.git@ed425ee7e2a12178f668e0ed6300c0bfebff264a",
-    # viva-emitters is on PyPI; the emitter infra is framework-level (base).
-    "viva-emitters",
+    # viva-emitters is on PyPI; the emitter infra is framework-level (base). The
+    # [xarray] extra (xarray + zarr) is required because the default emitter is
+    # xarray (workspace.yaml runtime.default_emitter) — declare it explicitly
+    # rather than lean on a transitive xarray/zarr from vivarium-workbench.
+    "viva-emitters[xarray]>=0.4.8",
     # The viva-sim / simulation-core CLI entrypoints import these at import time.
     "typer",
     "rich",
