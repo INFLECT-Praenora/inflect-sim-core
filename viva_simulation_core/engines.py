@@ -64,7 +64,6 @@ _SBML_TRAJECTORY: dict[str, tuple[str, str]] = {
     "tellurium": ("roadrunner", "tellurium"),   # probe what the direct runner imports
     "copasi": ("COPASI", "copasi"),
     "pysces": ("viva_pysces", "pysces"),
-    "amici": ("viva_amici", "amici"),
 }
 # Bound to one specific model; not applicable to an arbitrary SBML model.
 # biogears = the fixed C++ model the sepsis SBML was extracted from; surrogate =
@@ -73,7 +72,7 @@ _MODEL_BOUND = frozenset({"biogears", "surrogate"})
 
 
 def all_known_engines() -> list[str]:
-    """Registry engines plus the SBML-trajectory engines (pysces/amici) not in the registry."""
+    """Registry engines plus the SBML-trajectory engines (pysces) not in the registry."""
     return list(dict.fromkeys([*_ENGINES, *_SBML_TRAJECTORY]))
 
 

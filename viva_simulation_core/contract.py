@@ -513,7 +513,7 @@ _RUNNERS = {"tellurium": _run_sbml_tellurium, "copasi": _run_sbml_copasi}
 
 # Exact-ODE engines reached through the engine-core FullReportUTCStep contract
 # (viva_simulation_core.analysis.run_engines). tellurium/copasi keep their direct runners.
-_DELEGATED_TRAJECTORY_ENGINES = frozenset({"pysces", "amici"})
+_DELEGATED_TRAJECTORY_ENGINES = frozenset({"pysces"})
 
 
 def _run_sbml_via_fullreport(sbml: str, engine: str, req: SimulationRequest):
@@ -529,7 +529,7 @@ def _run_sbml_via_fullreport(sbml: str, engine: str, req: SimulationRequest):
         _rr_apply_parameters(rr, req.parameters)
         sbml = rr.getCurrentSBML()
     n = max(2, int(round(req.duration / _sbml_interval(req))) + 1)   # includes t=0
-    # The pysces/amici wrappers take a model *file path*, not SBML text.
+    # The pysces wrapper takes a model *file path*, not SBML text.
     with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False, encoding="utf-8") as f:
         f.write(sbml)
         path = f.name

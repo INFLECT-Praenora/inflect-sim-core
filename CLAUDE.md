@@ -55,7 +55,7 @@ optional curated-card reproduction). How `model` is read:
 Engine dispatch (`_run`):
 - Composites run through `_run_composite` before any engine gate, so `engine=` is ignored for them (provenance
   still records it).
-- SBML: `tellurium` / `copasi` have direct runners; `pysces` / `amici` go through
+- SBML: `tellurium` / `copasi` have direct runners; `pysces` goes through
   `analysis/run_engines.run_fullreport`; `_gate_engine` raises `EngineNotApplicable` / `EngineNotInstalled`
   (naming the extra).
 - `cross_engine=` runs the second engine in a subprocess (`_engine_subproc.py`) because tellurium and COPASI
@@ -111,8 +111,8 @@ can't load), a missing composite id or a scenario on anything but a curated slug
 `ValueError`; an engine failing mid-run is a 422 too (`simulate()` raises `SimulationFailed`, a
 `RuntimeError`; its message is the engine's own). A bad time window (`duration`/`interval` not a positive number) is
 a `ValueError` from `SimulationRequest`. Any other error is a JSON 500 that names only the exception type and logs the
-traceback. SBML that pysces or amici can't load is not normalised: pysces answers 422 with its internal message, amici
-a JSON 500. Non-finite results go out as `null` (`verification.finite` says so). The service refuses a `model` that is a path on the server (422), so it never reads files. The
+traceback. SBML that pysces can't load is not normalised: pysces answers 422 with its internal message.
+Non-finite results go out as `null` (`verification.finite` says so). The service refuses a `model` that is a path on the server (422), so it never reads files. The
 primary engine runs inside the server process (only `cross_engine` gets a subprocess), so one server that serves
 tellurium and then COPASI holds both libSBML copies, the case the isolation above exists for. `/simulate` runs
 synchronously, so a run blocks every other request. A proposal-stage scaffold with no auth, worker pool or

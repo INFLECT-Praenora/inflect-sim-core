@@ -43,7 +43,7 @@ dependencies = [
     # bare `pip install simulation-core` brings, so the default simulate() path works
     # out of the box. An @<sha> pin, same ref as the override + workspace.yaml import.
     # Every OTHER engine (copasi, biogears, surrogate/torch, rust, julia, impulse,
-    # pysces, amici) stays OPTIONAL — see [project.optional-dependencies] below; pick
+    # pysces) stays OPTIONAL — see [project.optional-dependencies] below; pick
     # the ones you want. Engine imports are lazy + guarded, so importing this package
     # (and rendering studies/reports) still works even with no engine resolvable.
     "viva-tellurium @ git+https://github.com/vivarium-collective/viva-tellurium@7490aa2d6973f130553882bc06c338264a4c89bd",
@@ -78,9 +78,8 @@ julia  = ["viva-julia-diffeqs @ git+https://github.com/vivarium-collective/viva-
 # Powers the `sepsis_hybrid` composite.
 impulse = ["viva-impulse @ git+https://github.com/vivarium-collective/viva-impulse@dfc6c86d85d7aba746b256ad4296ef3f0005b972"]
 
-# pysces / amici — the ODE-category engines simulate() delegates to for engine="pysces"/"amici".
+# pysces — the ODE-category engine simulate() delegates to for engine="pysces".
 pysces = ["viva-pysces @ git+https://github.com/vivarium-collective/viva-pysces@1080301577da58b859d738cff088f02248e37e67"]
-amici  = ["viva-amici @ git+https://github.com/vivarium-collective/viva-amici@42ce5bcb87ff2437d4e34ca0a5076e37edde4ba0"]
 # models-db — the curated INFLECT model database; enables simulate("<slug>").
 models-db = ["inflect-models-db @ git+https://github.com/INFLECT-Praenora/inflect-models-db@a2270ef972b90758dfa8e1ad2b7cafcb4832dffc"]
 
@@ -89,7 +88,7 @@ sbml = ["simulation-core[tellurium,copasi]"]                            # the li
 # NB: julia is deliberately NOT in `all` — juliacall downloads + precompiles a Julia
 # stack on install, too heavy for the default CI `all` install. Add it explicitly
 # with `simulation-core[julia]` when you want the DifferentialEquations.jl arm.
-all  = ["simulation-core[tellurium,copasi,biogears,surrogate,rust,pysces,amici,models-db]"]    # every engine except the heavy Julia stack
+all  = ["simulation-core[tellurium,copasi,biogears,surrogate,rust,pysces,models-db]"]    # every engine except the heavy Julia stack
 
 [project.scripts]
 simulation-core = "viva_simulation_core.cli.__main__:main"
@@ -139,8 +138,8 @@ viva-workspace = { git = "https://github.com/vivarium-collective/viva-workspace.
 # AmbiguousAuthority; tests/test_pins.py enforces every lock git source is a commit.
 # inflect-models-db pins viva-tellurium@2d07d06 while the tellurium extra pins
 # 7490aa2; uv rejects two git URLs for one package. Force the whole graph onto
-# sim-core's rev (keep in sync with the `tellurium` extra); viva-amici/viva-pysces
-# pull vivarium-workbench@main, so pin it to the base dependency's sha likewise.
+# sim-core's rev (keep in sync with the `tellurium` extra); viva-pysces
+# pulls vivarium-workbench@main, so pin it to the base dependency's sha likewise.
 # vivarium-workbench's own [tool.uv.sources] tracks viva-superpowers,
 # viva-basic-processes and viva-workspace on branch=main, and the engine wrappers
 # require engine-core@main: pin each to a commit. An override replaces the whole

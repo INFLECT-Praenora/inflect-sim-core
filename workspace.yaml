@@ -34,11 +34,6 @@ imports:
     ref: "1080301577da58b859d738cff088f02248e37e67"
     mode: reference
     description: "PySCeS engine — ODE category. Optional extra: pysces."
-  viva-amici:
-    source: "git+https://github.com/vivarium-collective/viva-amici"
-    ref: "42ce5bcb87ff2437d4e34ca0a5076e37edde4ba0"
-    mode: reference
-    description: "AMICI engine — ODE category. Optional extra: amici."
   viva-copasi:
     source: "git+https://github.com/vivarium-collective/viva-copasi.git"
     ref: "aa612b6c9b4b163c9b07c76ceb901679e36a4df5"

@@ -46,12 +46,11 @@ import importlib
 import time as _time
 
 # engine key -> (module, FullReportUTCStep class) on the engine-core contract.
-# Extend as more wrappers adopt the contract (pysces, amici, …).
+# Extend as more wrappers adopt the contract (pysces, …).
 _FULLREPORT_STEPS: dict[str, tuple[str, str]] = {
     "tellurium": ("viva_tellurium.processes", "TelluriumFullReportUTCStep"),
     "copasi": ("viva_copasi.processes", "CopasiFullReportUTCStep"),
     "pysces": ("viva_pysces.processes", "PyscesFullReportUTCStep"),
-    "amici": ("viva_amici.processes", "AmiciFullReportUTCStep"),
 }
 
 

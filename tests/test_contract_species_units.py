@@ -2,7 +2,7 @@
 
 Before: in a compartment of size 2, roadrunner's bare species selection returned the
 amount (twice the concentration) and COPASI's time series the particle number (amount x
-Avogadro), while pysces and amici returned the concentration; COPASI also ignored
+Avogadro), while pysces returned the concentration; COPASI also ignored
 ``parameters=`` and looked observables up by display name, not SBML id. So a
 tellurium-vs-COPASI cross-engine check on any species model failed (max_rel_diff ~6e23,
 or 38.5 on the curated Reynolds 2006 model, whose scenario sets initial values). Each run
@@ -24,7 +24,7 @@ ANT = ('compartment c = 2\nspecies S1 in c, S2 in c\nS1 is "Glucose"\n'
 # hasOnlySubstanceUnits: S1's symbol is its amount (10); its concentration is 5.
 ANT_HOSU = "compartment c = 2\nsubstanceOnly species S1 in c\nS1 -> ; k*S1\nk = 0.1\nS1 = 10\n"
 
-ENGINES = [("tellurium", "roadrunner"), ("copasi", "COPASI"), ("pysces", "viva_pysces"), ("amici", "viva_amici")]
+ENGINES = [("tellurium", "roadrunner"), ("copasi", "COPASI"), ("pysces", "viva_pysces")]
 
 # Models with initial assignments and rules: S1 = 2*p (initial assignment), k = 2*p,
 # c = 2*q (compartment), S3/g defined by assignment rules, and constants (k, c, boundary B).
@@ -92,13 +92,13 @@ def test_species_is_concentration_in_results_and_parameters(sbml, engine, mod, p
     assert s1[-1] == pytest.approx(s1_0 * math.exp(-decay * 10), rel=1e-4)
 
 
-@pytest.mark.parametrize("engine,mod", ENGINES[:3])  # the amici wrapper reports these as amounts (viva-amici#22)
+@pytest.mark.parametrize("engine,mod", ENGINES)
 def test_substance_only_species_is_reported_as_concentration(sbml, engine, mod):
     _need(mod)
     assert _run(sbml["hosu"], engine=engine, observables=["S1"])["results"]["S1"][0] == pytest.approx(5.0)
 
 
-# Baking parameters into the SBML for pysces/amici writes these species as initialAmount;
+# Baking parameters into the SBML for pysces writes these species as initialAmount;
 # viva-pysces converts that to the model's unit since vivarium-collective/viva-pysces#8.
 @pytest.mark.parametrize("engine,mod", ENGINES)
 @pytest.mark.parametrize("model,parameters,obs,expected", [
