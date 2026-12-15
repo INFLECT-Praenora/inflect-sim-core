@@ -35,13 +35,13 @@ def _check_match(tel, oth):
         assert abs(p[-1] - t[-1]) <= 0.05 * (abs(t[-1]) + 1e-9)
 
 
-@pytest.mark.parametrize("engine,mod", [("pysces", "viva_pysces"), ("amici", "viva_amici")])
+@pytest.mark.parametrize("engine,mod", [("pysces", "viva_pysces")])
 def test_simulate_sbml_delegated_matches_tellurium(engine, mod):
     _require(mod)
     _check_match(*_both(engine))
 
 
-@pytest.mark.parametrize("engine,mod", [("pysces", "viva_pysces"), ("amici", "viva_amici")])
+@pytest.mark.parametrize("engine,mod", [("pysces", "viva_pysces")])
 def test_delegated_honors_parameter_override(engine, mod):
     _require(mod)
     base_tel, base_oth = _both(engine)

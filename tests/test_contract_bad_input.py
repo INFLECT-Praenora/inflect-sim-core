@@ -114,7 +114,7 @@ def test_slug_with_an_explicit_request_says_so():
 
 
 @pytest.mark.parametrize("engine,mod", [("tellurium", "roadrunner"), ("copasi", "COPASI"),
-                                        ("pysces", "viva_pysces"), ("amici", "viva_amici")])
+                                        ("pysces", "viva_pysces")])
 def test_engine_failing_mid_run_is_simulation_failed(engine, mod):
     """The model is fine; the integrator gives up (S' = S^2 blows up at t = 1). COPASI used to
     hand back the series up to the failure as a passing run."""

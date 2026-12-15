@@ -22,7 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 # Every optional engine wrapper — the ones that must stay out of base deps.
 _OPTIONAL_ENGINE_WRAPPERS = (
     "viva-copasi", "viva-biogears", "viva-torch", "viva-rust-core",
-    "viva-julia-diffeqs", "viva-impulse", "viva-pysces", "viva-amici",
+    "viva-julia-diffeqs", "viva-impulse", "viva-pysces",
 )
 
 

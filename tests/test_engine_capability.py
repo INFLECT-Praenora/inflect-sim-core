@@ -43,16 +43,16 @@ def test_hierarchy():
 
 def test_missing_wrapper_raises_not_installed(monkeypatch):
     monkeypatch.setattr(engines.importlib.util, "find_spec", lambda name: None)
-    assert engine_capability("sbml", "amici") == "not_installed"
+    assert engine_capability("sbml", "pysces") == "not_installed"
     with pytest.raises(EngineNotInstalled) as e:
-        simulate(ANT, engine="amici", **KW)
+        simulate(ANT, engine="pysces", **KW)
     assert "pip install" in str(e.value)
 
 
 def test_available_and_applicable_list():
     assert engine_capability("sbml", "tellurium") in {"available", "not_installed"}
     assert "biogears" not in applicable_engines("sbml")
-    assert set(applicable_engines("sbml")) <= {"tellurium", "copasi", "pysces", "amici"}
+    assert set(applicable_engines("sbml")) <= {"tellurium", "copasi", "pysces"}
 
 
 def test_tellurium_available_when_roadrunner_importable():
