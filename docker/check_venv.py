@@ -6,12 +6,21 @@ commit (pip-style ``direct_url.json``); nothing else may be installed but ``NOT_
 installed twice (two dist-infos for one name: a merge of the base's venv rather than an install into it).
 simulation-core must be a regular install whose packaged sepsis model files (``composites._sepsis_sources``) are in
 site-packages, not read from a checkout.
+
+Finally it runs ``pip check``. ``pip check`` reads each installed package's own metadata and does not honour
+``[tool.uv] override-dependencies``, so it reports the one conflict the override deliberately creates:
+``bigraph-schema`` is forced to 1.9.x (the workbench needs ``>=1.9.1``) past viva-biogears' ``<1.8.4`` cap. That
+single conflict is expected — the engine is verified on the forced version by the BioGears trial
+(``docker/compose.Dockerfile`` / ``compose-image.yml``) — and ``unexpected_pip_conflicts`` tolerates it while every
+other conflict (a different capped dependency, or a missing one) still fails the build.
 """
 from __future__ import annotations
 
 import collections
 import importlib.metadata as md
 import json
+import re
+import subprocess
 import sys
 import sysconfig
 from pathlib import Path
@@ -24,6 +33,26 @@ REQUIREMENTS = Path("/opt/simulation-core/requirements.txt")
 # exported with --no-emit-project and installed after).
 NOT_IN_LOCK = {"pip", "pybiogears", "simulation-core"}
 SEPSIS_FILES = ("biogears_sepsis.xml", "proto_valve.xml", "proto_valve_eventfree.xml", "sepsis_events.json")
+# Dependencies `[tool.uv] override-dependencies` forces past a dependant's own cap. uv resolves the whole graph onto
+# these; pip check, which ignores the override, then flags them. Keep in step with pyproject's override block.
+OVERRIDDEN_DEPENDENCIES = {"bigraph-schema"}
+# "<pkg> <ver> has requirement <name><specifier>, but you have <name> <ver>." — pip check's version-conflict line.
+_PIP_CHECK_REQUIREMENT = re.compile(r"has requirement\s+([A-Za-z0-9._-]+)")
+
+
+def unexpected_pip_conflicts(output: str) -> list[str]:
+    """pip check lines that are real problems: every conflict except the deliberate override of an
+    ``OVERRIDDEN_DEPENDENCIES`` package. "No broken requirements" and blank lines are not problems."""
+    unexpected = []
+    for line in output.splitlines():
+        line = line.strip()
+        if not line or line.lower().startswith("no broken requirements"):
+            continue
+        m = _PIP_CHECK_REQUIREMENT.search(line)
+        if m and canonicalize_name(m.group(1)) in OVERRIDDEN_DEPENDENCIES:
+            continue
+        unexpected.append(line)
+    return unexpected
 
 
 def _requirements() -> list[Requirement]:
@@ -66,6 +95,12 @@ def _problems() -> list[str]:
     if site not in SEPSIS_SOURCES.resolve().parents:
         problems.append(f"sepsis model files are read from {SEPSIS_SOURCES}, not from {site}")
     problems += [f"missing sepsis model file {name}" for name in SEPSIS_FILES if not (SEPSIS_SOURCES / name).is_file()]
+
+    # pip check catches conflicts between installed packages' own metadata (which uv's override-dependencies bypass);
+    # tolerate only the override we deliberately apply. pip check exits non-zero on any conflict, so parse its output,
+    # not its return code.
+    pip = subprocess.run([sys.executable, "-m", "pip", "check"], capture_output=True, text=True)
+    problems += [f"pip check: {line}" for line in unexpected_pip_conflicts(pip.stdout + pip.stderr)]
     return problems
 
 

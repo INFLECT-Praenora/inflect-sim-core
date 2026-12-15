@@ -85,7 +85,10 @@ building the workbench image):
 1. Pin coupling: the base's revision and pybiogears labels equal `[tool.simulation-core.biogears]`.
 2. Build the image; `docker/check_venv.py` checks, inside it, that every package the lock resolves for the image is
    installed at its locked version (git packages at their locked commit), each only once, and that this package is a
-   regular install whose sepsis model files (#50) are in site-packages; then `pip check`.
+   regular install whose sepsis model files (#50) are in site-packages; then `pip check`. `pip check` ignores
+   `[tool.uv] override-dependencies`, so it reports the one conflict the override deliberately creates — `bigraph-schema`
+   forced to 1.9.x past viva-biogears' `<1.8.4` cap (below); `check_venv.unexpected_pip_conflicts` tolerates exactly
+   that (`OVERRIDDEN_DEPENDENCIES`, kept in step with the override block) and still fails on any other conflict.
 3. As a non-root user in docker, make both trial archives (`docker/make_document.py`) and run them through the
    entrypoint; `docker/check_results.py` checks the physiology: the run advanced, values are finite, MAP is a living
    pressure, in `sepsis_cosim` the controller acted, and a full run reached the requested end time. The documents
@@ -145,9 +148,13 @@ Whether this image should instead be built from the pyenv bundle is not decided 
 4. The existing `build-and-push.yml` is generated from viva-template and must not be edited by hand. **Settled:** the
    new workflow is separate and carries no template stamp, as viva-pde-particle's does.
 5. Does the runner work on the `process-bigraph` this repo requires (>= 1.11.2) after it replaces the base's 1.11.1,
-   and on the base's `bigraph-schema` 1.8.3 (viva-biogears 0.1.2 and later cap it below 1.8.4)? **Yes:** both trials
-   run on process-bigraph 1.11.2 and bigraph-schema 1.8.3 (local linux/amd64 build, docker; the workflow checks the venv
-   against the lock and repeats the trials in docker and apptainer on each build). Earlier, partial evidence:
+   and on the `bigraph-schema` the lock resolves (viva-biogears 0.1.2 and later cap it below 1.8.4)? **Yes.** Earlier,
+   both trials ran on process-bigraph 1.11.2 and bigraph-schema 1.8.3 (local linux/amd64 build, docker). The lock now
+   forces `bigraph-schema` to 1.9.1 — the current workbench (a base dependency) requires `>=1.9.1`, so
+   `[tool.uv] override-dependencies` lifts it past viva-biogears' `<1.8.4` cap rather than re-pinning biogears (which
+   would disturb the native pybiogears pairing). The engine is verified on the forced version by the trials themselves:
+   the compose-image workflow checks the venv against the lock (tolerating that one metadata conflict, open question
+   above) and repeats both trials in docker and apptainer on each build. Earlier, partial evidence:
    praenora-runtime-pyenv's v0.1.0 bundles hold the same pair, and its release build ran a simulation with each
    default engine, without compose-api's runner.
 6. `libpython3.12t64` belongs in viva-biogears' base image, installed with its `python3`; this layer then needs no
