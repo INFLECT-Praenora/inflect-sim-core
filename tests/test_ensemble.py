@@ -42,3 +42,87 @@ def test_union_of_param_keys(tmp_path):
 def test_empty_members_is_value_error(tmp_path):
     with pytest.raises(ValueError, match="at least one member"):
         simulate_ensemble([], EnsembleRequest(), out_uri=str(tmp_path / "e.zarr"))
+
+
+# ---- constraint locks -------------------------------------------------------
+import json, pickle, types
+import viva_simulation_core.contract as _contract
+from viva_simulation_core.ensemble import _run_member, EnsembleResult
+
+
+def _fake_out(results):
+    ver = types.SimpleNamespace(as_dict=lambda: {"ran": True, "finite": True, "admissible": None})
+    return types.SimpleNamespace(results=results, wall_s=0.01, verification=ver)
+
+
+def test_non_value_error_does_not_abort_ensemble(tmp_path, monkeypatch):
+    real = _contract.simulate
+    def flaky(model, request=None, **kw):
+        if model == "BOOM":
+            raise KeyError("boom")
+        return real(model, request, **kw)
+    monkeypatch.setattr(_contract, "simulate", flaky)
+    out = str(tmp_path / "e.zarr")
+    res = simulate_ensemble([EnsembleMember(model=ANT), EnsembleMember(model="BOOM")],
+                            EnsembleRequest(duration=5, interval=1, observables=["S1"]), out_uri=out)
+    ds = xr.open_zarr(out)
+    assert bool(ds["ran"].isel(member=0)) and not bool(ds["ran"].isel(member=1))
+    assert np.isnan(ds["S1"].isel(member=1).values).all()
+    assert res.members[1]["error"] and "KeyError" in res.members[1]["error"]
+
+
+def test_observables_none_derived_from_first_success(tmp_path, monkeypatch):
+    outs = iter([_fake_out({"time": [0.0, 1.0], "A": [1.0, 2.0], "B": [3.0, 4.0]}),
+                 _fake_out({"time": [0.0, 1.0], "A": [5.0, 6.0]})])
+    monkeypatch.setattr(_contract, "simulate", lambda *a, **k: next(outs))
+    out = str(tmp_path / "e.zarr")
+    res = simulate_ensemble([EnsembleMember(model="x"), EnsembleMember(model="y")],
+                            EnsembleRequest(duration=1, interval=1, observables=None), out_uri=out)
+    assert res.observables == ["A", "B"]
+    ds = xr.open_zarr(out)
+    assert "time" not in ds.data_vars
+    assert np.isnan(ds["B"].isel(member=1).values).all()
+    np.testing.assert_allclose(ds["A"].isel(member=1).values, [5.0, 6.0])
+
+
+def test_non_finite_written_as_nan_and_flagged(tmp_path, monkeypatch):
+    outs = iter([_fake_out({"time": [0.0, 1.0, 2.0], "A": [1.0, float("inf"), float("nan")]}),
+                 _fake_out({"time": [0.0, 1.0, 2.0], "A": [1.0, 2.0, 3.0]})])
+    monkeypatch.setattr(_contract, "simulate", lambda *a, **k: next(outs))
+    out = str(tmp_path / "e.zarr")
+    simulate_ensemble([EnsembleMember(model="x"), EnsembleMember(model="y")],
+                      EnsembleRequest(duration=2, interval=1, observables=["A"]), out_uri=out)
+    ds = xr.open_zarr(out)
+    a0 = ds["A"].isel(member=0).values
+    assert a0[0] == 1.0 and np.isnan(a0[1:]).all()
+    assert not bool(ds["finite"].isel(member=0)) and bool(ds["finite"].isel(member=1))
+
+
+def test_as_dict_is_json_serializable():
+    r = EnsembleResult(out_uri="/x.zarr", n_members=np.int64(2), observables=["A"],
+                       dims={"member": np.int64(2), "time": 3},
+                       members=[{"wall_s": np.float64(0.5), "ran": np.bool_(True),
+                                 "x": float("nan"), "y": float("inf"), "err": None}],
+                       wall_s=np.float64(1.5), provenance={"p": (1, 2)})
+    d = r.as_dict()
+    json.dumps(d, allow_nan=False)
+    assert d["members"][0]["x"] is None and d["members"][0]["y"] is None
+
+
+def test_dataclasses_and_run_member_pickle():
+    m = EnsembleMember(model=ANT, parameters={"k": 0.2}, metadata={"id": "a"})
+    req = EnsembleRequest(duration=3, interval=1, observables=["S1"])
+    assert pickle.loads(pickle.dumps(m)) == m and pickle.loads(pickle.dumps(req)) == req
+    r = EnsembleResult("/x", 1, ["S1"], {"member": 1, "time": 4}, [], 0.1)
+    assert pickle.loads(pickle.dumps(r)) == r
+    assert pickle.loads(pickle.dumps(_run_member)) is _run_member
+    row = _run_member(m, req)
+    assert pickle.loads(pickle.dumps(row)) == row
+
+
+@pytest.mark.parametrize("key", ["time", "member", "ran", "finite", "admissible", "S1"])
+def test_reserved_metadata_key_rejected(tmp_path, key):
+    with pytest.raises(ValueError, match=key):
+        simulate_ensemble([EnsembleMember(model=ANT, metadata={key: "z"})],
+                          EnsembleRequest(duration=3, interval=1, observables=["S1"]),
+                          out_uri=str(tmp_path / "e.zarr"))

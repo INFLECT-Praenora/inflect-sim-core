@@ -92,7 +92,7 @@ def _run_member(member: EnsembleMember, req: EnsembleRequest) -> dict:
             model_format=member.model_format,
         )
         out = simulate(member.model, sreq)
-    except (ValueError, RuntimeError) as e:
+    except Exception as e:  # a failing member must never abort the ensemble
         return {"results": None, "wall_s": time.perf_counter() - t0,
                 "verification": {"ran": False, "finite": False, "admissible": None},
                 "error": f"{type(e).__name__}: {e}"}
@@ -101,6 +101,19 @@ def _run_member(member: EnsembleMember, req: EnsembleRequest) -> dict:
             "wall_s": float(out.wall_s),
             "verification": v.as_dict() if hasattr(v, "as_dict") else dict(v),
             "error": None}
+
+
+_RESERVED = ("time", "member", "ran", "finite", "admissible")
+
+
+def _check_metadata_keys(members: list[EnsembleMember], observables) -> None:
+    reserved = set(_RESERVED) | set(observables or [])
+    for i, m in enumerate(members):
+        for k in m.metadata:
+            if k in reserved:
+                raise ValueError(
+                    f"member {i} metadata key {k!r} collides with a reserved "
+                    f"coordinate/variable name; rename it")
 
 
 def _adm_ok(adm: Any) -> bool:
@@ -128,6 +141,7 @@ def _assemble_dataset(members: list[EnsembleMember], rows: list[dict], req: Ense
         steps = int(round(req.duration / req.interval)) + 1
         time_axis = np.arange(steps, dtype=float) * req.interval
     T = len(time_axis)
+    _check_metadata_keys(members, obs)
 
     data = {o: np.full((n, T), np.nan) for o in obs}
     finite = np.zeros(n, dtype=bool)
@@ -186,6 +200,7 @@ def simulate_ensemble(members: list, request: EnsembleRequest | None = None, *,
     req = request if request is not None else EnsembleRequest(**kwargs)
     ms = [m if isinstance(m, EnsembleMember) else EnsembleMember(**m) for m in members]
 
+    _check_metadata_keys(ms, req.observables)  # fail fast, before running anything
     t0 = time.perf_counter()
     rows = []
     for i, m in enumerate(ms):
