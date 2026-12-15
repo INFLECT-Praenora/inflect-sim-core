@@ -18,7 +18,7 @@ overrides = [
     { name = "viva-superpowers", extras = ["evaluator"], git = "https://github.com/vivarium-collective/viva-superpowers.git?rev=18caf52de58197094acb6a031da13cd4b30cf698" },
     { name = "viva-tellurium", git = "https://github.com/vivarium-collective/viva-tellurium?rev=7490aa2d6973f130553882bc06c338264a4c89bd" },
     { name = "viva-workspace", git = "https://github.com/vivarium-collective/viva-workspace.git?rev=4331ef7cb9078eb675a05621abb815e01262cba9" },
-    { name = "vivarium-workbench", git = "https://github.com/vivarium-collective/vivarium-workbench.git?rev=9c4b990422ab2a280876bdc44a942bd2123cb56f" },
+    { name = "vivarium-workbench", git = "https://github.com/vivarium-collective/vivarium-workbench.git?rev=ed425ee7e2a12178f668e0ed6300c0bfebff264a" },
 ]
 
 [[package]]
@@ -2636,7 +2636,7 @@ requires-dist = [
     { name = "viva-rust-core", marker = "extra == 'rust'", git = "https://github.com/vivarium-collective/viva-rust-core?rev=a43f6bacc94dd10f41d26fb94a3139cb0869c508" },
     { name = "viva-tellurium", marker = "extra == 'tellurium'", git = "https://github.com/vivarium-collective/viva-tellurium?rev=7490aa2d6973f130553882bc06c338264a4c89bd" },
     { name = "viva-torch", marker = "extra == 'surrogate'", git = "https://github.com/vivarium-collective/viva-torch?rev=bf1ebcca8bfa9f83b8d79ae0b4438a75376b59b5" },
-    { name = "vivarium-workbench", git = "https://github.com/vivarium-collective/vivarium-workbench.git?rev=9c4b990422ab2a280876bdc44a942bd2123cb56f" },
+    { name = "vivarium-workbench", git = "https://github.com/vivarium-collective/vivarium-workbench.git?rev=ed425ee7e2a12178f668e0ed6300c0bfebff264a" },
 ]
 provides-extras = ["dev", "serve", "tellurium", "copasi", "biogears", "surrogate", "rust", "julia", "impulse", "pysces", "amici", "models-db", "sbml", "all"]
 
@@ -3249,8 +3249,8 @@ dependencies = [
 
 [[package]]
 name = "vivarium-workbench"
-version = "0.6.22"
-source = { git = "https://github.com/vivarium-collective/vivarium-workbench.git?rev=9c4b990422ab2a280876bdc44a942bd2123cb56f#9c4b990422ab2a280876bdc44a942bd2123cb56f" }
+version = "0.6.23"
+source = { git = "https://github.com/vivarium-collective/vivarium-workbench.git?rev=ed425ee7e2a12178f668e0ed6300c0bfebff264a#ed425ee7e2a12178f668e0ed6300c0bfebff264a" }
 dependencies = [
     { name = "bigraph-schema" },
     { name = "compose-api-client" },

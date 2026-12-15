@@ -31,7 +31,7 @@ dependencies = [
     # serve` CLI invoked by scripts/serve.sh. Direct git ref (not on PyPI) so a
     # plain `pip install` resolves it; an @<sha> pin, never a branch (a branch pin
     # makes uv inject a credential and crash the publish runner — AmbiguousAuthority).
-    "vivarium-workbench @ git+https://github.com/vivarium-collective/vivarium-workbench.git@9c4b990422ab2a280876bdc44a942bd2123cb56f",
+    "vivarium-workbench @ git+https://github.com/vivarium-collective/vivarium-workbench.git@ed425ee7e2a12178f668e0ed6300c0bfebff264a",
     # viva-emitters is on PyPI; the emitter infra is framework-level (base).
     "viva-emitters",
     # The viva-sim / simulation-core CLI entrypoints import these at import time.
@@ -130,7 +130,7 @@ viva-workspace = { git = "https://github.com/vivarium-collective/viva-workspace.
 # require engine-core@main: pin each to a commit. An override replaces the whole
 # requirement, so viva-superpowers keeps the [evaluator] extra workbench asks for.
 override-dependencies = [
-  "vivarium-workbench @ git+https://github.com/vivarium-collective/vivarium-workbench.git@9c4b990422ab2a280876bdc44a942bd2123cb56f",
+  "vivarium-workbench @ git+https://github.com/vivarium-collective/vivarium-workbench.git@ed425ee7e2a12178f668e0ed6300c0bfebff264a",
   # Force the whole graph onto bigraph-schema 1.9.x: the current workbench requires
   # >=1.9.1, while viva-biogears still caps <1.8.4 on every pushed ref. Overriding
   # here (not re-pinning biogears) keeps the delicate native pybiogears pairing
