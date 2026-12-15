@@ -38,6 +38,23 @@ def test_catalog_lists_registered_modules(client):
     assert isinstance(modules, list) and modules  # build_core registers some
 
 
+def test_catalog_lists_runnable_models_with_exact_model_strings(client):
+    # The host runtime (Praenora provider) needs the exact `model` strings /simulate
+    # accepts — composite ids + curated slugs — not the process/step building blocks.
+    models = client.get("/catalog").json()["models"]
+    assert isinstance(models, list) and models
+    by_model = {m["model"]: m for m in models}
+    # sim-core's own sepsis + lotka_volterra composites are runnable, listed by their
+    # full dotted id (exactly what you pass to /simulate)
+    assert "viva_simulation_core.composites.lotka_volterra.lotka_volterra" in by_model
+    assert any(".composites.sepsis_sbml." in k for k in by_model)
+    assert by_model["viva_simulation_core.composites.lotka_volterra.lotka_volterra"]["kind"] == "composite"
+    # a curated model appears once, under its user-facing slug (not the modelsdb_* id)
+    assert not any("modelsdb_" in k for k in by_model)
+    curated = [m for m in models if m["kind"] == "curated-model"]
+    assert all("-" in m["model"] for m in curated)  # slugs, e.g. reynolds-2006-acute-inflammation
+
+
 def test_simulate_requires_model(client):
     assert client.post("/simulate", json={}).status_code == 400
 

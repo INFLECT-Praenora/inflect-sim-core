@@ -8,27 +8,28 @@
 # re-scaffolding, or by copying the current source from
 #   vivarium-collective/viva-template/template/.github/workflows/<template>
 # template: publish-dashboard.yml
-# sha256: a9caa6b4568bdfd3ed3878cec90f0e716e2c13f754b9e16b2166a0be4f807b33
+# sha256: e1fa7f9cedffc4359bbbad54f4446691db8875264619ca7edcb851620554f277
 # <<< viva-template-provenance <<<
 
 name: Publish read-only workbench
 
-# Build the workspace into a self-contained static SPA snapshot and publish it
-# to the gh-pages branch at workbench/ (served at
-# <user>.github.io/<repo>/workbench/). The READ-ONLY mirror of every
-# investigation + study on main — browsable with no server. (A legacy /dashboard/
-# path is kept as a redirect to /workbench/.)
+# Thin CALLER stub. The shared publish logic lives in viva-template's reusable
+# workflow (.github/workflows/publish-dashboard-reusable.yml); this file only
+# wires the triggers and calls it pinned to @v1. A change to the publish logic
+# lands upstream and reaches every workspace on the next `v1` tag move — WITHOUT
+# editing, re-stamping, or opening a sync PR in this repo.
 #
-# Ships with every workspace scaffolded from the template. Repo-specific bits
-# (base path, interactive link) are derived from the GitHub repo at run time, so
+# `secrets: inherit` is LOAD-BEARING: it passes VIVAWORKBENCH_DISPATCH_TOKEN
+# through to the reusable workflow's "Notify the hub" step so the vivaworkbench.org
+# directory refreshes instantly after a publish (absent -> the 3h cron still
+# refreshes, so this is degraded-not-broken). `permissions: contents: write` is
+# required so the reusable workflow can push to gh-pages.
+#
+# PUBLISH MODE is chosen by the repo variable VIVAWORKBENCH_PUBLIC (subpath /
+# custom-domain / hub) — resolved inside the reusable workflow at run time, so
 # there is nothing to edit per workspace.
 #
-# One-time setup: Settings → Pages → Source = "Deploy from a branch" → gh-pages
-# (this workflow creates the gh-pages branch on its first run).
-#
-# DEPLOY job (post-merge to main), NOT a PR gate — a failure here never blocks a
-# merge. It writes workbench/ (+ a dashboard/ redirect) on gh-pages.
-
+# DEPLOY (post-merge to main), NOT a PR gate — a failure here never blocks a merge.
 on:
   push:
     branches: [main]
@@ -36,6 +37,12 @@ on:
       - 'workspace/**'
       - 'scripts/publish_dashboard.sh'
       - '.github/workflows/publish-dashboard.yml'
+      # Dependency / config changes alter the published bundle too (enabled
+      # plugins, the pinned workbench that bakes them, locked versions), so
+      # republish on these as well.
+      - 'workspace.yaml'
+      - 'pyproject.toml'
+      - 'uv.lock'
   workflow_dispatch:
 
 concurrency:
@@ -43,98 +50,9 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write   # push to the gh-pages branch
+  contents: write   # the reusable workflow pushes to the gh-pages branch
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    # Force UTF-8 so file reads don't fall back to the runner's ASCII locale.
-    # Without this, rendering/notebook-export of any investigation whose content
-    # contains non-ASCII bytes (e.g. an em-dash, 0xe2) raises UnicodeDecodeError
-    # and the report HTML is silently dropped from the bundle.
-    env:
-      PYTHONUTF8: "1"
-      PYTHONIOENCODING: "utf-8"
-      LANG: C.UTF-8
-      LC_ALL: C.UTF-8
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # Workspaces commonly vendor ecosystem deps as git submodules under
-          # external/ and declare them as editable path deps in pyproject
-          # ([tool.uv.sources] … { path = "external/<pkg>", editable = true }).
-          # Without this, the submodule dir is empty, so `uv sync` fails with
-          # "Failed to generate package metadata for <pkg>==0.0.0". A repo with
-          # no submodules treats this as a harmless no-op.
-          submodules: recursive
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-
-      - name: Set up Python
-        run: uv python install 3.12.9
-
-      - name: Install dependencies (incl. vivarium-workbench)
-        run: uv sync --extra dev || uv sync
-
-      - name: Ensure the publish CLI is present (latest dashboard main)
-        # uv.lock may pin a vivarium-workbench commit predating the publish CLI;
-        # force current main so `vivarium-workbench-publish` exists.
-        # --refresh-package: setup-uv caches uv's git clone of @main, so without this
-        # uv reuses a STALE cached commit and republishes a pre-merge bundle while
-        # the run stays green. Force a re-fetch of the tip.
-        run: uv pip install --refresh-package vivarium-workbench --reinstall-package vivarium-workbench "vivarium-workbench @ git+https://github.com/vivarium-collective/vivarium-workbench.git@main"
-
-      - name: Build read-only workbench snapshot
-        # Run inside the activated venv, NOT `uv run` — `uv run` re-syncs to
-        # uv.lock first, which would undo the ad-hoc vivarium-workbench@main
-        # install above and drop the publish console script (-> exit 127).
-        # base-path / interactive-url are derived from the GitHub repo.
-        run: |
-          source .venv/bin/activate
-          bash scripts/publish_dashboard.sh \
-            reports/published/workbench \
-            "/${{ github.event.repository.name }}/workbench" \
-            "${{ github.server_url }}/${{ github.repository }}"
-
-      - name: Publish to gh-pages
-        run: |
-          set -euo pipefail
-          if [ ! -f reports/published/workbench/index.html ]; then
-            echo "::error::build produced no bundle (no index.html); nothing to publish"
-            exit 1
-          fi
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Worktree on gh-pages, bootstrapping the branch on first publish.
-          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
-            git fetch origin gh-pages
-            git worktree add /tmp/ghp gh-pages
-          else
-            echo "gh-pages does not exist yet — bootstrapping it"
-            git worktree add --detach /tmp/ghp
-            ( cd /tmp/ghp && git checkout --orphan gh-pages && git rm -rf . >/dev/null 2>&1 || true )
-          fi
-          rm -rf /tmp/ghp/workbench
-          mkdir -p /tmp/ghp/workbench
-          cp -R reports/published/workbench/. /tmp/ghp/workbench/
-          # Legacy /dashboard/ path → redirect to /workbench/.
-          mkdir -p /tmp/ghp/dashboard
-          printf '<!doctype html><meta http-equiv="refresh" content="0; url=../workbench/">\n' > /tmp/ghp/dashboard/index.html
-          touch /tmp/ghp/.nojekyll
-          cd /tmp/ghp
-          git add -A
-          if git diff --cached --quiet; then
-            echo "read-only workbench snapshot unchanged; skipping commit"
-          else
-            git commit -m "gh-pages: republish read-only workbench (automated, ${GITHUB_SHA::7})"
-            git push origin gh-pages
-            echo "published read-only workbench to gh-pages:workbench/"
-          fi
-
-      # The README's workbench link + badges are kept fresh by `vivarium-workbench
-      # gen-readme` (run in development, checked by workspace-ci) — no separate
-      # README-banner step here.
+    uses: vivarium-collective/viva-template/.github/workflows/publish-dashboard-reusable.yml@v1
+    secrets: inherit
