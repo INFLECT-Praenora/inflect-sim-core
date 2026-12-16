@@ -1,0 +1,211 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>inflect-sim-core over MCP</title><style>
+body{font:15px/1.55 -apple-system,Segoe UI,Roboto,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;color:#1b1b1b}
+h1{font-size:1.7rem;border-bottom:2px solid #eee;padding-bottom:.3rem}h2{font-size:1.25rem;margin-top:2rem}
+code{background:#f3f4f6;padding:.1em .35em;border-radius:4px;font-size:.9em}
+pre{background:#0f172a;color:#e2e8f0;padding:.8rem 1rem;border-radius:8px;overflow-x:auto;font-size:.82rem;line-height:1.4}
+pre.out{background:#f8fafc;color:#0f172a;border:1px solid #e5e7eb}
+.cell{margin:1rem 0}.label{font-size:.7rem;color:#64748b;text-transform:uppercase;letter-spacing:.05em}
+</style></head><body>
+<div class="cell"><h1>Driving inflect-sim-core over MCP</h1>
+<p><code>inflect-sim-core</code> is a <strong>vivarium-workbench workspace</strong>, and the workbench serves a</p>
+<p>workspace&#x27;s catalog and tools over the <strong>Model Context Protocol (MCP)</strong>. So an LLM / agent</p>
+<p>(Claude Code, or any MCP client) can drive the simulation core through typed tools —</p>
+<p>discover engines, inspect models, and run them — without bespoke glue.</p>
+<p>Over the wire you&#x27;d run <code>vivarium-workbench serve</code> (or connect Claude Code to it); here we</p>
+<p>build the server in-process and talk to it with an <strong>in-memory MCP client</strong>, so the</p>
+<p>notebook is self-contained.</p>
+<p>    pip install fastmcp</p></div>
+<div class="cell"><div class="label">input</div>
+<pre># inflect-sim-core is a vivarium-workbench *workspace*, and the workbench serves a
+# workspace&#x27;s catalog + tools over the Model Context Protocol (MCP) — so an LLM/agent
+# (Claude Code, etc.) can drive the simulation core through typed tools.
+#
+# Install the MCP client:  pip install fastmcp   (bundled with the workbench&#x27;s tooling)
+# Here we build the server in-process and talk to it with an in-memory MCP client.
+import asyncio, concurrent.futures
+from pathlib import Path
+from vivarium_workbench.lib.mcp_server import build_mcp
+from fastmcp import Client
+
+def run(coro):
+    &quot;&quot;&quot;Run a coroutine from either a plain interpreter or a live Jupyter loop.&quot;&quot;&quot;
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with concurrent.futures.ThreadPoolExecutor(1) as ex:
+        return ex.submit(lambda: asyncio.run(coro)).result()
+
+MCP = build_mcp(Path(&quot;.&quot;))          # MCP server bound to THIS workspace (inflect-sim-core)
+
+async def _list_tools():
+    async with Client(MCP) as c:
+        return await c.list_tools()
+
+async def _call(tool, args=None):
+    async with Client(MCP) as c:
+        r = await c.call_tool(tool, args or {})
+        return r.data if hasattr(r, &quot;data&quot;) else r
+
+tools = run(_list_tools())
+print(f&quot;{len(tools)} MCP tools exposed to the agent:\n&quot;)
+for t in tools:
+    print(f&quot;  {t.name:&lt;18} {((t.description or &#x27;&#x27;).splitlines() or [&#x27;&#x27;])[0][:72]}&quot;)</pre>
+<pre class="out">36 MCP tools exposed to the agent:
+
+  orient             The playbook for driving this workspace: the three workflows (run a comp
+  help               Per-tool usage. Pass tool=&lt;name&gt; for that tool&#x27;s parameters (name, wheth
+  whoami             Who this server fronts: a local, anonymous workbench backend.
+  catalog            The workspace catalog: installed modules and the process classes they pr
+  list_composites    The runnable composites in this workspace. Each row gives `composite_id`
+  list_simulators    The installed process classes in this workspace (the local answer to viv
+  component_card     One process/step&#x27;s component card: what it models, its inputs/outputs po
+  describe_process   One process/step&#x27;s typed interface + contract, as one shape. Returns its
+  test_process       Run the contract test for one process/step: static type-conformance of i
+  run_process        Call one process/step once and validate its I/O against its typed face. 
+  contract_report    Run the contract test across EVERY process/step in this workspace and ro
+  check_wiring       Validate a proposed wiring of one process/step against its typed face — 
+  check_composite    Type-check a whole composite&#x27;s wiring BEFORE you run it. Builds the comp
+  install_module     Install a curated simulator module (by key like &#x27;cpm&#x27; or dist &#x27;viva-cpm&#x27;
+  run_simulation     Run a composite by full id (pkg.composites.name) or short name. params o
+  rerun              Rerun a previous run, optionally changing parameters (merged over the re
+  simulation_status  Poll a composite run&#x27;s status.
+  list_simulations   Recent local runs in this workspace.
+  fetch_results      A completed run&#x27;s emitted observables plus a bounded, downsampled trajec
+  list_studies       The studies in this workspace, each with slug, title, question, phase, e
+  study_detail       One study&#x27;s full structured state: narrative + model summary + DERIVED v
+  study_results      A study&#x27;s results as structured data to visualize: derived verdict + key
+  study_audit        A study&#x27;s assurance layer — the three reports behind the workbench Audit
+  study_figures      A study&#x27;s figures as structured metadata (the Visualizations tab): per f
+  study_sections     The Study-view section registry: the one source of truth for the section
+  list_investigations The investigations in this workspace, each with its status and verdict.
+  investigation_detail One investigation&#x27;s structured state: question, member studies, acceptan
+  create_investigation Create a new investigation — scaffold investigations/&lt;name&gt;/investigatio
+  create_study       Create a new study directly: a schema-valid studies/&lt;name&gt;/study.yaml vi
+  run_study          Run a study&#x27;s baseline (or a named variant) with optional steps/params o
+  run_investigation  Run every member study of an investigation (synchronous — can take a whi
+  discovery_status   Read-only discovery readout for an investigation: machine-checked closur
+  discovery_progress Render-ready progress for an investigation in ONE call — for a chat chec
+  discovery_drive    Drive the discovery loop for an investigation FROM CHAT in one call: the
+  discovery_next     Emit the next typed generation requests for an investigation. Fill ONE h
+  discovery_apply    Apply a host-filled generation result (request from discovery_next + the
+</pre>
+</div>
+<div class="cell"><h2>The playbook — <code>orient</code></h2>
+<p>MCP tools are self-describing. <code>orient</code> is the first call an agent makes: what this</p>
+<p>workspace is and how to drive it.</p></div>
+<div class="cell"><div class="label">input</div>
+<pre># MCP tools are self-describing. `orient` returns the workspace playbook an agent
+# reads first — what this workspace is and how to drive it.
+orient = run(_call(&quot;orient&quot;))
+print(&quot;workspace:&quot;, orient.get(&quot;workspace&quot;))
+print(&quot;\nplaybook (excerpt):\n&quot; + str(orient.get(&quot;playbook&quot;) or &quot;&quot;)[:520])</pre>
+<pre class="out">workspace: simulation-core
+
+playbook (excerpt):
+viva-local fronts a local process-bigraph workspace. Everything is tracked in the workspace&#x27;s own files — no internet, no dashboard, no auth. Results come back as STRUCTURED DATA (numeric series, derived verdicts, graded tests); compose your own charts from them rather than expecting rendered HTML.
+
+Three ways to work, smallest first:
+
+1. Run a composite (quickest smoke of a model):
+   list_composites -&gt; run_simulation(composite_id, params={...}, steps=N, wait=true) -&gt; fetch_results(run_id). fetch_results is downsa
+</pre>
+</div>
+<div class="cell"><h2>What it can run — <code>list_simulators</code> / <code>list_composites</code></h2></div>
+<div class="cell"><div class="label">input</div>
+<pre># What engines / processes can it run? (the simulation core&#x27;s capability, over MCP)
+sims = run(_call(&quot;list_simulators&quot;))
+print(&quot;workspace:&quot;, sims.get(&quot;workspace&quot;))
+for s in (sims.get(&quot;simulators&quot;) or [])[:10]:
+    print(f&quot;  {s.get(&#x27;kind&#x27;,&#x27;?&#x27;):&lt;8} {s.get(&#x27;name&#x27;)}&quot;)</pre>
+<pre class="out">workspace: simulation-core
+  process  AntibioticControllerProcess
+  process  ApiCallStep
+  step     BaseTelluriumStep
+  process  BioGearsCircuitProcess
+  process  BioGearsModularProcess
+  process  BioGearsProcess
+  visualization CohortBloodLoss
+  step     CompositionCard
+  step     CopasiFullReportUTCStep
+  step     CopasiSteadyStateStep
+</pre>
+</div>
+<div class="cell"><div class="label">input</div>
+<pre># Which runnable models (composites) does the workspace expose?
+comps = run(_call(&quot;list_composites&quot;))
+items = comps.get(&quot;composites&quot;) or comps.get(&quot;items&quot;) or []
+for x in items:
+    cid = x.get(&quot;id&quot;) or x.get(&quot;name&quot;)
+    print(&quot;  &quot; + str(cid).split(&quot;.&quot;)[-1])</pre>
+<pre class="out">  sepsis_sbml
+  sepsis_sbml_eventfree_valve
+  sepsis_cosim
+  sepsis_hybrid
+  lotka_volterra
+  repressilator
+  modelsdb_reynolds_2006_acute_inflammation
+  biogears_cardiovascular
+  biogears_respiratory
+  biogears_mechanical_ventilation
+  biogears_thermal
+  biogears_supplemental_oxygen
+  biogears_whole_body
+  biogears_hemorrhage
+  biogears_resuscitation
+  biogears_lymph
+  biogears_sepsis
+</pre>
+</div>
+<div class="cell"><h2>Inspect a component — <code>describe_process</code></h2></div>
+<div class="cell"><div class="label">input</div>
+<pre># Inspect a component&#x27;s typed face the way an agent would before wiring/running it.
+import json
+d = run(_call(&quot;describe_process&quot;, {&quot;process&quot;: &quot;AntibioticControllerProcess&quot;}))
+print(f&quot;component: {d[&#x27;id&#x27;]}  ({d[&#x27;kind&#x27;]})&quot;)
+print(&quot;ports:&quot;, json.dumps(d.get(&quot;ports&quot;), indent=1, default=str)[:600])</pre>
+<pre class="out">component: viva_simulation_core.steps.antibiotic_controller.AntibioticControllerProcess  (process)
+ports: {
+ &quot;inputs&quot;: {
+  &quot;parameters&quot;: &quot;map[float]&quot;
+ },
+ &quot;outputs&quot;: {
+  &quot;parameters_in&quot;: &quot;overwrite[map[float]]&quot;,
+  &quot;drug&quot;: &quot;overwrite[float]&quot;,
+  &quot;treating&quot;: &quot;overwrite[float]&quot;
+ }
+}
+</pre>
+</div>
+<div class="cell"><h2>Drive a model via MCP — <code>check_composite</code></h2></div>
+<div class="cell"><div class="label">input</div>
+<pre># Drive a model through MCP: check that a composite builds and wires correctly — the
+# agent&#x27;s pre-run validation, typed and reported. (The full run loop — run a composite
+# for N steps and fetch results — is the workbench&#x27;s composite-run tools, served the
+# same way over `vivarium-workbench serve`.)
+import json
+chk = run(_call(&quot;check_composite&quot;, {&quot;composite&quot;: &quot;lotka_volterra&quot;}))
+print(json.dumps({k: chk[k] for k in (&quot;id&quot;, &quot;ok&quot;, &quot;status&quot;, &quot;n_processes&quot;, &quot;wiring&quot;)
+                  if k in chk}, indent=1, default=str))</pre>
+<pre class="out">{
+ &quot;id&quot;: &quot;viva_simulation_core.composites.lotka_volterra.lotka_volterra&quot;,
+ &quot;ok&quot;: true,
+ &quot;status&quot;: &quot;pass&quot;,
+ &quot;n_processes&quot;: 1,
+ &quot;wiring&quot;: {
+  &quot;status&quot;: &quot;pass&quot;,
+  &quot;findings&quot;: []
+ }
+}
+</pre>
+</div>
+<div class="cell"><h2>How an agent uses this</h2>
+<ul><li>Point an MCP client at the workspace: <code>vivarium-workbench serve</code> exposes these tools; in</li></ul>
+<p>  Claude Code the workbench&#x27;s <code>claude_mcp</code> serves the same handlers over MCP.</p>
+<ul><li>The agent calls <code>orient</code> / <code>help</code> to learn the tools, <code>list_composites</code> to see the models,</li></ul>
+<p>  <code>component_card</code> / <code>describe_process</code> to inspect, and <code>run_process</code> (or the workbench&#x27;s</p>
+<p>  composite-run loop) to execute — all typed and validated.</p>
+<ul><li>The same workspace also exposes the <code>simulate()</code> contract over <strong>HTTP</strong></li></ul>
+<p>  (<code>viva-sim runtime</code> -&gt; <code>POST /simulate</code> / <code>/simulate_ensemble</code>) for non-agent callers.</p>
+<p>  MCP is the agent-facing surface; HTTP is the programmatic one.</p></div>
+</body></html>
