@@ -131,7 +131,7 @@ def _resolve_model(model: Any, req: SimulationRequest):
             and not _looks_like_path(model):
         return ("composite", model)
     from_file = _looks_like_path(model)
-    text = Path(str(model)).read_text() if from_file else str(model)
+    text = Path(str(model)).read_text(encoding="utf-8") if from_file else str(model)
     is_sbml = bool(_SBML_ROOT.search(text))
     if req.model_format == "antimony" and not is_sbml:
         import tellurium as te

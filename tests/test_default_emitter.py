@@ -26,7 +26,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_default_emitter_is_xarray():
-    ws = yaml.safe_load((_ROOT / "workspace.yaml").read_text())
+    ws = yaml.safe_load((_ROOT / "workspace.yaml").read_text(encoding="utf-8"))
     assert ws.get("runtime", {}).get("default_emitter") == "xarray"
 
 
