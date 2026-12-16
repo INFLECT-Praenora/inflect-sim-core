@@ -113,8 +113,13 @@ The exact path depends on the helper's output directory (by default `<binary dir
 
 - [x] Test vectors (`vectors.json`, wired in with `TEST_VECTORS`).
 - [ ] Agree the message layout (the contract); regenerate the vectors if it changes.
-- [ ] Switch to sim-core's in-memory ensemble result once it exists. For now the result goes
-      through a temporary zarr store.
+- [ ] Hand-off to UQ (proposed): the module currently returns the forecasts as
+      `pmp.prediction-set` JSON rows, built from sim-core's zarr output, which it writes to a
+      temporary folder. The proposed direction is to keep the zarr, which is sim-core's format for
+      UQ input, and pass it by reference: the module writes it to a lasting location and the JSON
+      message carries its `href` + `sha256`. To settle with TJ and the UQ owner: where the zarr is
+      stored, how it's fingerprinted (a zarr is a folder), and making its bytes repeatable (today
+      it records a creation time).
 - [ ] A workflow definition and config for the harness: the placeholder's `candidates.json` as a
       `json-document` input → predict, later Ron's propose step.
 - [ ] Build and run in TJ's harness; check the manifest against the runtime's validator.

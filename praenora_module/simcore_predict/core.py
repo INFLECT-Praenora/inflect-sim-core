@@ -146,8 +146,10 @@ def _run(models, species, p, model_end, model_interval):
                for c, text in models]
     request = EnsembleRequest(duration=model_end, interval=model_interval, observables=list(species),
                               engine=p["engine"], max_workers=1)  # one process: safe in the runtime
-    # simulate_ensemble only writes a zarr store for now (out_uri is required), so it goes to a
-    # temporary directory and is read back. TODO: use the in-memory result once sim-core has one.
+    # simulate_ensemble writes its result as a zarr store (out_uri is required). The provisional
+    # output layout is JSON rows, so the store goes to a temporary directory and is read back. The
+    # proposed hand-off to UQ keeps the zarr instead and passes it by reference (href + sha256);
+    # see "Still to do" in README.md.
     with tempfile.TemporaryDirectory(prefix="simcore-predict-") as tmp:
         result = simulate_ensemble(members, request, out_uri=os.path.join(tmp, "ensemble.zarr"))
         ds = xr.open_zarr(os.path.join(tmp, "ensemble.zarr")).load()
