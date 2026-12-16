@@ -53,7 +53,11 @@ optional curated-card reproduction). How `model` is read:
   when another engine is chosen.
 
 Engine dispatch (`_run`) — **every run is a process-bigraph Composite run**, returning `(results, wall, profile)`
-where `profile` is process-bigraph's `timing_summary()` as a JSON-safe dict (`SimulationResult.profile`):
+where `profile` is process-bigraph's `timing_summary()` as a JSON-safe dict (`SimulationResult.profile`).
+`simulate(..., core=<prebuilt>)` reuses a caller-built core instead of calling `build_core()` (~40% of an SBML
+run) per call; `simulate_ensemble`'s serial path builds it once and threads it to every member (the parallel
+path can't cross the process boundary, so each worker builds its own). Reuse is safe — a run reads the core's
+registries and only re-registers its step link (idempotent), so one core serves many models:
 - Composites run through `_run_composite` before any engine gate, so `engine=` is ignored for them (provenance
   still records it); it sets `_profile_per_process` and captures the run's `timing_summary()`.
 - SBML: `_run_sbml_via_composite` runs a trajectory **Step** inside a `Composite`, so an SBML run is a composite
