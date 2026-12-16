@@ -1,0 +1,214 @@
+{
+ "x-note": "placeholder for EnsGen's propose output; hrefs are relative to this file",
+ "x-observed": [
+  "A_cell",
+  "B_cell",
+  "C_cell"
+ ],
+ "candidates": [
+  {
+   "id": "r1-r1_a-00",
+   "model": {
+    "href": "members/r1-r1_a-00.ant",
+    "sha256": "dd08575409ef79b50dcca7d35e6dc146f7401b98597bff78dfb3e28988109967"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r1",
+   "x-batch": "r1_a",
+   "x-run": 0,
+   "x-fitness": 0.00991,
+   "x-generations": 2990,
+   "x-reactions": 6,
+   "x-hidden-species": 3
+  },
+  {
+   "id": "r1-r1_a-01",
+   "model": {
+    "href": "members/r1-r1_a-01.ant",
+    "sha256": "24d492e0cea011a6bed0cc7db578aae0357feeebbce9eff50692ab1432ac1d47"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r1",
+   "x-batch": "r1_a",
+   "x-run": 1,
+   "x-fitness": 0.01,
+   "x-generations": 1901,
+   "x-reactions": 8,
+   "x-hidden-species": 4
+  },
+  {
+   "id": "r1-r1_a-02",
+   "model": {
+    "href": "members/r1-r1_a-02.ant",
+    "sha256": "e7190eb473fd3b255dd48cf47ff661ed797c940a7017cf24c1b7e37329a98813"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r1",
+   "x-batch": "r1_a",
+   "x-run": 2,
+   "x-fitness": 0.00747,
+   "x-generations": 368,
+   "x-reactions": 4,
+   "x-hidden-species": 0
+  },
+  {
+   "id": "r1-r1_a-03",
+   "model": {
+    "href": "members/r1-r1_a-03.ant",
+    "sha256": "82f369bbece528cdd40e19a5fe72f45d3a50d81fe406dcb5580a31091eb004fc"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r1",
+   "x-batch": "r1_a",
+   "x-run": 3,
+   "x-fitness": 0.00993,
+   "x-generations": 765,
+   "x-reactions": 6,
+   "x-hidden-species": 2
+  },
+  {
+   "id": "r1-r1_a-04",
+   "model": {
+    "href": "members/r1-r1_a-04.ant",
+    "sha256": "a2b213451d8a92ac72aaa072f082885b244000101a491a128d32b570bb8d5dbb"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r1",
+   "x-batch": "r1_a",
+   "x-run": 4,
+   "x-fitness": 0.01,
+   "x-generations": 701,
+   "x-reactions": 9,
+   "x-hidden-species": 4
+  },
+  {
+   "id": "r1-r1_a-05",
+   "model": {
+    "href": "members/r1-r1_a-05.ant",
+    "sha256": "5e9d55d0db1ac383bbf761432bc7ca436af64419613b7ead9aa4144d9850bbda"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r1",
+   "x-batch": "r1_a",
+   "x-run": 5,
+   "x-fitness": 0.00999,
+   "x-generations": 455,
+   "x-reactions": 7,
+   "x-hidden-species": 5
+  },
+  {
+   "id": "r1-r1_b-00",
+   "model": {
+    "href": "members/r1-r1_b-00.ant",
+    "sha256": "33fa68a10ba830f296eb08dc9a66edaa61347d4f6252d69dca9d5073e626f5bd"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r1",
+   "x-batch": "r1_b",
+   "x-run": 0,
+   "x-fitness": 0.00978,
+   "x-generations": 744,
+   "x-reactions": 4,
+   "x-hidden-species": 2
+  },
+  {
+   "id": "r1-r1_b-01",
+   "model": {
+    "href": "members/r1-r1_b-01.ant",
+    "sha256": "50df86e4da44d24f235af13ec58b11f0b2488096eb1d18628f364e39c70141bb"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r1",
+   "x-batch": "r1_b",
+   "x-run": 1,
+   "x-fitness": 0.00997,
+   "x-generations": 1264,
+   "x-reactions": 5,
+   "x-hidden-species": 4
+  },
+  {
+   "id": "r1-r1_b-02",
+   "model": {
+    "href": "members/r1-r1_b-02.ant",
+    "sha256": "a0bc1c2fd109eda4fbfb9d1b9a1c8c973bacd13c0bb4b813ef868524942a64fb"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r1",
+   "x-batch": "r1_b",
+   "x-run": 2,
+   "x-fitness": 0.00934,
+   "x-generations": 165,
+   "x-reactions": 7,
+   "x-hidden-species": 3
+  },
+  {
+   "id": "r1-r1_b-03",
+   "model": {
+    "href": "members/r1-r1_b-03.ant",
+    "sha256": "cbbfeb95ad93664098e817ac959086efc3a1a7b0d95c8a891008e162ca75d883"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r1",
+   "x-batch": "r1_b",
+   "x-run": 3,
+   "x-fitness": 0.00984,
+   "x-generations": 935,
+   "x-reactions": 5,
+   "x-hidden-species": 2
+  },
+  {
+   "id": "r1-r1_b-04",
+   "model": {
+    "href": "members/r1-r1_b-04.ant",
+    "sha256": "a90a8eba2296bf39ba21681a83745f7c1a30e003a3ab507b4b401715a8972875"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r1",
+   "x-batch": "r1_b",
+   "x-run": 4,
+   "x-fitness": 0.00987,
+   "x-generations": 300,
+   "x-reactions": 5,
+   "x-hidden-species": 2
+  },
+  {
+   "id": "r1-r1_b-05",
+   "model": {
+    "href": "members/r1-r1_b-05.ant",
+    "sha256": "e82a4a43034eb825a1d86df4035d3b2c7e1b2afb2dd6be5d813cb5ad32636276"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r1",
+   "x-batch": "r1_b",
+   "x-run": 5,
+   "x-fitness": 0.0093,
+   "x-generations": 596,
+   "x-reactions": 6,
+   "x-hidden-species": 3
+  }
+ ]
+}

@@ -1,0 +1,80 @@
+// EnsGen 0.0.1 model export
+model ensgen_model
+
+  // Compartments
+  compartment cell = 1
+
+  // Species: concentrations. @species <entity> <observed|hidden> <initial-value bounds>
+  species A_cell in cell = 10.0  // @species A observed 0.01 10000
+  species B_cell in cell = 0.0  // @species B observed 0.01 10000
+  species C_cell in cell = 0.0  // @species C observed 0.01 10000
+  species H1_cell in cell = 740.9991890012263  // @species H1 hidden 0.01 10000
+  species H2_cell in cell = 0.017320368407699894  // @species H2 hidden 0.01 10000
+  species H3_cell in cell = 0.025172929139561904  // @species H3 hidden 0.01 10000
+  species H4_cell in cell = 2654.9377897301265  // @species H4 hidden 0.01 10000
+
+  // Reactions: rate laws in amount per time (compartment volume x concentration rate)
+  // @reaction A_REVCONV
+  // @multiplier act M_ACT H2_cell
+  J3: C_cell => B_cell; (J3_k1*C_cell - J3_k2*B_cell)*(H2_cell^J3_m1_h/(J3_m1_K^J3_m1_h + H2_cell^J3_m1_h))
+  // @reaction A_MM
+  // @multiplier lin M_LIN A_cell
+  // @multiplier lin M_LIN C_cell
+  // @multiplier lin M_LIN B_cell
+  // @multiplier act M_ACT C_cell
+  J6: C_cell => B_cell; (J6_Vm*C_cell/(J6_Km + C_cell))*(A_cell)*(C_cell)*(B_cell)*(C_cell^J6_m4_h/(J6_m4_K^J6_m4_h + C_cell^J6_m4_h))
+  // @reaction A_CONV
+  // @multiplier act M_ACT A_cell
+  // @multiplier act M_ACT H4_cell
+  J7: A_cell => H3_cell; (J7_k*A_cell)*(A_cell^J7_m1_h/(J7_m1_K^J7_m1_h + A_cell^J7_m1_h))*(H4_cell^J7_m2_h/(J7_m2_K^J7_m2_h + H4_cell^J7_m2_h))
+  // @reaction A_MMREV
+  // @multiplier act M_ACT A_cell
+  J8: C_cell => H1_cell; (J8_Vm*(C_cell - H1_cell/J8_Keq)/(J8_Km*(1 + C_cell/J8_Km + H1_cell/J8_Kmp)))*(A_cell^J8_m1_h/(J8_m1_K^J8_m1_h + A_cell^J8_m1_h))
+  // @reaction A_MM
+  // @multiplier act M_ACT H4_cell
+  J9: H1_cell => H2_cell; (J9_Vm*H1_cell/(J9_Km + H1_cell))*(H4_cell^J9_m1_h/(J9_m1_K^J9_m1_h + H4_cell^J9_m1_h))
+  // @reaction A_REVCONV
+  // @multiplier lin M_LIN H1_cell
+  // @multiplier act M_ACT H3_cell
+  J10: H3_cell => B_cell; (J10_k1*H3_cell - J10_k2*B_cell)*(H1_cell)*(H3_cell^J10_m2_h/(J10_m2_K^J10_m2_h + H3_cell^J10_m2_h))
+  // @reaction A_MM
+  // @multiplier inh M_INH C_cell
+  J11: B_cell => C_cell; (J11_Vm*B_cell/(J11_Km + B_cell))*(1/(1 + (C_cell/J11_m1_K)^J11_m1_h))
+  // @reaction A_MM
+  J12: H4_cell => H1_cell; J12_Vm*H4_cell/(J12_Km + H4_cell)
+
+  // Parameters. @bounds <lower> <upper>
+  J3_k1 = 0.04311572511585847  // @bounds 1e-06 1e+07
+  J3_k2 = 4.34349494858373  // @bounds 1e-06 1e+07
+  J6_Vm = 3.1035934429916527  // @bounds 1e-06 1e+07
+  J6_Km = 0.960469300212596  // @bounds 1e-06 1e+07
+  J8_Vm = 2.9530430284948843  // @bounds 1e-06 1e+07
+  J8_Keq = 5.388282384903973  // @bounds 1e-06 1e+07
+  J8_Km = 3.8146072334651464  // @bounds 1e-06 1e+07
+  J8_Kmp = 0.2806783424895877  // @bounds 1e-06 1e+07
+  J6_m4_h = 1.784140655341701  // @bounds 1 4
+  J6_m4_K = 5.407617470214711  // @bounds 1e-06 1e+07
+  J7_m1_h = 2.4759914891524613  // @bounds 1 4
+  J7_m1_K = 0.5053471927281034  // @bounds 1e-06 1e+07
+  J3_m1_h = 4  // @bounds 1 4
+  J3_m1_K = 15.15981864791188  // @bounds 1e-06 1e+07
+  J8_m1_h = 3.249310743677447  // @bounds 1 4
+  J8_m1_K = 0.7797727800823563  // @bounds 1e-06 1e+07
+  J10_k1 = 3.1998702252895077  // @bounds 1e-06 1e+07
+  J10_k2 = 0.13567821901755694  // @bounds 1e-06 1e+07
+  J11_Vm = 0.3780888083073396  // @bounds 1e-06 1e+07
+  J11_Km = 0.02184318643755696  // @bounds 1e-06 1e+07
+  J11_m1_K = 6.0778664507065425  // @bounds 1e-06 1e+07
+  J11_m1_h = 2.416590192788972  // @bounds 1 4
+  J7_k = 0.5213626481044463  // @bounds 1e-06 1e+07
+  J7_m2_h = 1.7023903426080247  // @bounds 1 4
+  J7_m2_K = 0.24892050904523572  // @bounds 1e-06 1e+07
+  J9_Vm = 5.207117042890247  // @bounds 1e-06 1e+07
+  J9_Km = 6.154340665433604  // @bounds 1e-06 1e+07
+  J9_m1_h = 1.292010255933563  // @bounds 1 4
+  J9_m1_K = 0.5875755655718098  // @bounds 1e-06 1e+07
+  J10_m2_h = 3.596623579583752  // @bounds 1 4
+  J10_m2_K = 0.13846078155233754  // @bounds 1e-06 1e+07
+  J12_Vm = 1.6486838538065631  // @bounds 1e-06 1e+07
+  J12_Km = 3.4441998222103174  // @bounds 1e-06 1e+07
+end

@@ -1,0 +1,46 @@
+// EnsGen 0.0.1 model export
+model ensgen_model
+
+  // Compartments
+  compartment cell = 1
+
+  // Species: concentrations. @species <entity> <observed|hidden> <initial-value bounds>
+  species A_cell in cell = 10.0  // @species A observed 0.01 10000
+  species B_cell in cell = 0.0  // @species B observed 0.01 10000
+  species C_cell in cell = 0.0  // @species C observed 0.01 10000
+  species H1_cell in cell = 3.7649344103593063  // @species H1 hidden 0.01 10000
+  species H3_cell in cell = 3126.184320408773  // @species H3 hidden 0.01 10000
+
+  // Reactions: rate laws in amount per time (compartment volume x concentration rate)
+  // @reaction A_KILL
+  J1: A_cell => ; J1_k*A_cell*B_cell
+  // @reaction A_REVCONV
+  J4: A_cell => B_cell; J4_k1*A_cell - J4_k2*B_cell
+  // @reaction A_SYN
+  // @multiplier act M_ACT B_cell
+  J5: => C_cell; (J5_k0)*(B_cell^J5_m1_h/(J5_m1_K^J5_m1_h + B_cell^J5_m1_h))
+  // @reaction A_MM
+  // @multiplier act M_ACT B_cell
+  J6: H1_cell => C_cell; (J6_Vm*H1_cell/(J6_Km + H1_cell))*(B_cell^J6_m1_h/(J6_m1_K^J6_m1_h + B_cell^J6_m1_h))
+  // @reaction A_MMREV
+  J8: A_cell => H3_cell; J8_Vm*(A_cell - H3_cell/J8_Keq)/(J8_Km*(1 + A_cell/J8_Km + H3_cell/J8_Kmp))
+  // @reaction A_DEG
+  J10: H3_cell => ; J10_kd*H3_cell
+
+  // Parameters. @bounds <lower> <upper>
+  J1_k = 0.16229007304222054  // @bounds 1e-06 1e+07
+  J5_k0 = 0.4848488953101854  // @bounds 1e-06 1e+07
+  J4_k1 = 0.5137136711192349  // @bounds 1e-06 1e+07
+  J4_k2 = 0.19915259852270237  // @bounds 1e-06 1e+07
+  J8_Vm = 2.7244668095168127  // @bounds 1e-06 1e+07
+  J8_Keq = 7.0424203022337295  // @bounds 1e-06 1e+07
+  J8_Km = 0.10148275954843289  // @bounds 1e-06 1e+07
+  J8_Kmp = 0.6090205985299931  // @bounds 1e-06 1e+07
+  J10_kd = 1.3724989037332664  // @bounds 1e-06 1e+07
+  J5_m1_h = 1.881171572335354  // @bounds 1 4
+  J5_m1_K = 1.2542701217928276  // @bounds 1e-06 1e+07
+  J6_Vm = 0.44408244957546705  // @bounds 1e-06 1e+07
+  J6_Km = 0.052242196151288604  // @bounds 1e-06 1e+07
+  J6_m1_h = 2.4033466597102096  // @bounds 1 4
+  J6_m1_K = 0.5852565994779007  // @bounds 1e-06 1e+07
+end

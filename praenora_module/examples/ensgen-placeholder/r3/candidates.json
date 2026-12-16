@@ -1,0 +1,349 @@
+{
+ "x-note": "placeholder for EnsGen's propose output; hrefs are relative to this file",
+ "x-observed": [
+  "Drug_blood",
+  "Cyt_tissue"
+ ],
+ "candidates": [
+  {
+   "id": "r3-r3_a-00",
+   "model": {
+    "href": "members/r3-r3_a-00.ant",
+    "sha256": "8298e2ce5ebb2bc5221b9f0f2656154ff2e7c7cadfa10d3ce4b74c9a00388917"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_a",
+   "x-run": 0,
+   "x-fitness": 0.0055,
+   "x-generations": 30,
+   "x-reactions": 5,
+   "x-hidden-species": 4
+  },
+  {
+   "id": "r3-r3_a-01",
+   "model": {
+    "href": "members/r3-r3_a-01.ant",
+    "sha256": "b3f1a7e68da1e42a6d17f37c90addc11de7a5bc03f53cc0bd221b0d00d085a64"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_a",
+   "x-run": 1,
+   "x-fitness": 0.0095,
+   "x-generations": 582,
+   "x-reactions": 8,
+   "x-hidden-species": 5
+  },
+  {
+   "id": "r3-r3_a-02",
+   "model": {
+    "href": "members/r3-r3_a-02.ant",
+    "sha256": "2be3a74af02c35c45a4c5c9a305585b453df7a16ffb6a67fdd6b2b46949a9399"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_a",
+   "x-run": 2,
+   "x-fitness": 0.00998,
+   "x-generations": 161,
+   "x-reactions": 7,
+   "x-hidden-species": 5
+  },
+  {
+   "id": "r3-r3_a-03",
+   "model": {
+    "href": "members/r3-r3_a-03.ant",
+    "sha256": "9a9397b55b3ea92fec01eb78db7bf85a045d10fe6b933ee108e7b13b69f19e39"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_a",
+   "x-run": 3,
+   "x-fitness": 0.00999,
+   "x-generations": 506,
+   "x-reactions": 9,
+   "x-hidden-species": 4
+  },
+  {
+   "id": "r3-r3_b-00",
+   "model": {
+    "href": "members/r3-r3_b-00.ant",
+    "sha256": "d707cff9efb696d9be6eac2ab7bb1b7d87840695bd856c8c1c191b05161ed984"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_b",
+   "x-run": 0,
+   "x-fitness": 0.00994,
+   "x-generations": 861,
+   "x-reactions": 8,
+   "x-hidden-species": 5
+  },
+  {
+   "id": "r3-r3_b-01",
+   "model": {
+    "href": "members/r3-r3_b-01.ant",
+    "sha256": "95b3377b0d6d078033ddd22b9ee064d70359bffb4d61ecfefa4dcbfb8cd12901"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_b",
+   "x-run": 1,
+   "x-fitness": 0.0099,
+   "x-generations": 949,
+   "x-reactions": 9,
+   "x-hidden-species": 5
+  },
+  {
+   "id": "r3-r3_b-02",
+   "model": {
+    "href": "members/r3-r3_b-02.ant",
+    "sha256": "2b5d982ebc70bfbe8505d095a99be868ac0a15f92de66df4551f8b7f99ac6826"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_b",
+   "x-run": 2,
+   "x-fitness": 0.0097,
+   "x-generations": 334,
+   "x-reactions": 9,
+   "x-hidden-species": 5
+  },
+  {
+   "id": "r3-r3_b-03",
+   "model": {
+    "href": "members/r3-r3_b-03.ant",
+    "sha256": "8a8b60d5b32be584b24500ffd88682b370b4e60b12d658a4b4362714a2274f7f"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_b",
+   "x-run": 3,
+   "x-fitness": 0.00966,
+   "x-generations": 656,
+   "x-reactions": 7,
+   "x-hidden-species": 4
+  },
+  {
+   "id": "r3-r3_c-00",
+   "model": {
+    "href": "members/r3-r3_c-00.ant",
+    "sha256": "06e48a2b87865834cfac502725139667856e4104f4cb41a3b595000b493a6e11"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_c",
+   "x-run": 0,
+   "x-fitness": 0.00996,
+   "x-generations": 654,
+   "x-reactions": 7,
+   "x-hidden-species": 4
+  },
+  {
+   "id": "r3-r3_c-01",
+   "model": {
+    "href": "members/r3-r3_c-01.ant",
+    "sha256": "66a9dbb98f13aab6fe1a6718e8d529f00bc96f200ec7d2d9e85ee02407eafc8e"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_c",
+   "x-run": 1,
+   "x-fitness": 0.00838,
+   "x-generations": 774,
+   "x-reactions": 8,
+   "x-hidden-species": 4
+  },
+  {
+   "id": "r3-r3_c-02",
+   "model": {
+    "href": "members/r3-r3_c-02.ant",
+    "sha256": "5879075fbb7e9bf3ab2356da24da0745b6fcad9afac02d5f51adbdd405f21ce7"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_c",
+   "x-run": 2,
+   "x-fitness": 0.00997,
+   "x-generations": 758,
+   "x-reactions": 8,
+   "x-hidden-species": 5
+  },
+  {
+   "id": "r3-r3_c-03",
+   "model": {
+    "href": "members/r3-r3_c-03.ant",
+    "sha256": "c4c7182913f45574004aa48193c28f7ce7de420761c85c0abb181027c003cb30"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_c",
+   "x-run": 3,
+   "x-fitness": 0.00987,
+   "x-generations": 656,
+   "x-reactions": 8,
+   "x-hidden-species": 4
+  },
+  {
+   "id": "r3-r3_c-04",
+   "model": {
+    "href": "members/r3-r3_c-04.ant",
+    "sha256": "4a0307903e30710102d21b6048ec904fbba12ea76f4da66451c0ab3f47f40243"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_c",
+   "x-run": 4,
+   "x-fitness": 0.00971,
+   "x-generations": 172,
+   "x-reactions": 9,
+   "x-hidden-species": 5
+  },
+  {
+   "id": "r3-r3_c-05",
+   "model": {
+    "href": "members/r3-r3_c-05.ant",
+    "sha256": "15c23f1664332e67d955c233cf7dfd8a95e3ee721bd4548106d01f2f905999a8"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_c",
+   "x-run": 5,
+   "x-fitness": 0.0096,
+   "x-generations": 527,
+   "x-reactions": 9,
+   "x-hidden-species": 5
+  },
+  {
+   "id": "r3-r3_d-00",
+   "model": {
+    "href": "members/r3-r3_d-00.ant",
+    "sha256": "ceec728fbb8f5230161be4ef6e0afd4d69aa30756a2fa616fae4e2a5569e16b1"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_d",
+   "x-run": 0,
+   "x-fitness": 0.00736,
+   "x-generations": 648,
+   "x-reactions": 5,
+   "x-hidden-species": 5
+  },
+  {
+   "id": "r3-r3_d-01",
+   "model": {
+    "href": "members/r3-r3_d-01.ant",
+    "sha256": "6c818ae4cb91c272d58a4498629b30c995e6ebb7da1e9d8a06274f90b82ba8a4"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_d",
+   "x-run": 1,
+   "x-fitness": 0.00926,
+   "x-generations": 229,
+   "x-reactions": 7,
+   "x-hidden-species": 5
+  },
+  {
+   "id": "r3-r3_d-02",
+   "model": {
+    "href": "members/r3-r3_d-02.ant",
+    "sha256": "6f117393305ce3ca138573e2a781e6d5f57cd321a439860f417ab234ff3cae6b"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_d",
+   "x-run": 2,
+   "x-fitness": 0.00715,
+   "x-generations": 221,
+   "x-reactions": 6,
+   "x-hidden-species": 4
+  },
+  {
+   "id": "r3-r3_d-03",
+   "model": {
+    "href": "members/r3-r3_d-03.ant",
+    "sha256": "3d6cf47ebb7a0a1405b521923ad77cdd6b4a21be52d510c74608cf972d28378b"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_d",
+   "x-run": 3,
+   "x-fitness": 0.00983,
+   "x-generations": 348,
+   "x-reactions": 7,
+   "x-hidden-species": 5
+  },
+  {
+   "id": "r3-r3_d-04",
+   "model": {
+    "href": "members/r3-r3_d-04.ant",
+    "sha256": "537ce586de4d3037b33b09e1c28c5747a781a5b410cb796cacb4b91558400f6e"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_d",
+   "x-run": 4,
+   "x-fitness": 0.00956,
+   "x-generations": 469,
+   "x-reactions": 7,
+   "x-hidden-species": 3
+  },
+  {
+   "id": "r3-r3_d-05",
+   "model": {
+    "href": "members/r3-r3_d-05.ant",
+    "sha256": "407a5a6c2d1b11d6d94b9decdbc1a3a9b771d144e63b73a5b92195e55b01d721"
+   },
+   "parameters": {},
+   "status": "converged",
+   "origin": "ensgen-evolve_trial",
+   "x-problem": "r3",
+   "x-batch": "r3_d",
+   "x-run": 5,
+   "x-fitness": 0.00975,
+   "x-generations": 162,
+   "x-reactions": 10,
+   "x-hidden-species": 4
+  }
+ ]
+}

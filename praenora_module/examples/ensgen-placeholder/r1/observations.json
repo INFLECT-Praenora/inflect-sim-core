@@ -1,0 +1,388 @@
+{
+ "window": {
+  "start": 0.0,
+  "end": 20.0
+ },
+ "time_unit": "min",
+ "x-note": "placeholder: noise-free data simulated from truth.ant",
+ "observations": [
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 0.0,
+   "value": 10.0
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 0.0,
+   "value": 0.0
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 0.0,
+   "value": 0.0
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 1.0,
+   "value": 6.06530624567868
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 1.0,
+   "value": 3.536668799098369
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 1.0,
+   "value": 0.3980249552229599
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 2.0,
+   "value": 3.678795589990866
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 2.0,
+   "value": 5.040674794272848
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 2.0,
+   "value": 1.2805296157362969
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 3.0,
+   "value": 2.231305566517979
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 3.0,
+   "value": 5.428018046867303
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 3.0,
+   "value": 2.340676386614731
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 4.0,
+   "value": 1.35335696326117
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 4.0,
+   "value": 5.233221209843797
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 4.0,
+   "value": 3.4134218268950467
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 5.0,
+   "value": 0.82085353376338
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 5.0,
+   "value": 4.763234889858844
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 5.0,
+   "value": 4.415911576377788
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 6.0,
+   "value": 0.4978734557940927
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 6.0,
+   "value": 4.190114537609853
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 6.0,
+   "value": 5.312012006596065
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 7.0,
+   "value": 0.3019758886081526
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 7.0,
+   "value": 3.606656350340697
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 7.0,
+   "value": 6.091367761051162
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 8.0,
+   "value": 0.18315786051888017
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 8.0,
+   "value": 3.0596789615893
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 8.0,
+   "value": 6.75716317789183
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 9.0,
+   "value": 0.11109099485905838
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 9.0,
+   "value": 2.5698299029027605
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 9.0,
+   "value": 7.319079102238192
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 10.0,
+   "value": 0.06738017922299754
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 10.0,
+   "value": 2.1432878396105304
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 10.0,
+   "value": 7.789331981166482
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 11.0,
+   "value": 0.04086819593885424
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 11.0,
+   "value": 1.778605723530731
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 11.0,
+   "value": 8.180526080530424
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 12.0,
+   "value": 0.02478784461002116
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 12.0,
+   "value": 1.4706528838858226
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 12.0,
+   "value": 8.504559271504162
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 13.0,
+   "value": 0.015034606288743592
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 13.0,
+   "value": 1.2128353559311846
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 13.0,
+   "value": 8.772130037780078
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 14.0,
+   "value": 0.009118960899294466
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 14.0,
+   "value": 0.9983028315025052
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 14.0,
+   "value": 8.992578207598209
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 15.0,
+   "value": 0.005530936187516343
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 15.0,
+   "value": 0.8205662952563981
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 15.0,
+   "value": 9.173902768556097
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 16.0,
+   "value": 0.0033546866199141412
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 16.0,
+   "value": 0.6737789654928099
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 16.0,
+   "value": 9.322866347887285
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 17.0,
+   "value": 0.002034722838588173
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 17.0,
+   "value": 0.5528299994281919
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 17.0,
+   "value": 9.445135277733229
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 18.0,
+   "value": 0.0012341233147385123
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 18.0,
+   "value": 0.4533385351876448
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 18.0,
+   "value": 9.545427341497629
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 19.0,
+   "value": 0.0007485345509414092
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 19.0,
+   "value": 0.3715986688913474
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 19.0,
+   "value": 9.627652796557719
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "A_cell",
+   "time": 20.0,
+   "value": 0.00045400971405586105
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "B_cell",
+   "time": 20.0,
+   "value": 0.304503990273307
+  },
+  {
+   "series_id": "r1",
+   "variable_id": "C_cell",
+   "time": 20.0,
+   "value": 9.695042000012641
+  }
+ ]
+}
