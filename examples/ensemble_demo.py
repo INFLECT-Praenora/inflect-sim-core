@@ -95,31 +95,39 @@ def main() -> None:
     compute = sum(p["total"] for p in profs)
     print(f"\nensemble wall: {result.wall_s*1e3:.1f} ms  ({result.n_members/result.wall_s:.1f} members/s)"
           f"  | compute {compute*1e3:.1f} ms  | overhead {(result.wall_s-compute)*1e3:.1f} ms"
-          f" (xarray assemble + zarr write; + pool spawn when parallel)")
+          f" (one-time build_core + xarray assemble + zarr write; + pool spawn when parallel)")
 
-    # Inside the engine time: model compile dominates the solve (warm).
+    # The real per-member cost: build_core() (~40% of a simulate() call), rebuilt per
+    # member before. simulate_ensemble now builds it ONCE; simulate(core=...) is the handle.
+    from viva_simulation_core.core import build_core
+    M = members[0].model
+    def _call(core=None):
+        simulate(M, model_format="antimony", observables=SPECIES, duration=20, interval=1,
+                 engine="tellurium", core=core)
+    build_core(); N = 40
+    t = time.perf_counter()
+    for _ in range(N): _call()
+    bc_per = (time.perf_counter() - t) / N
+    core = build_core()
+    t = time.perf_counter()
+    for _ in range(N): _call(core)
+    bc_reuse = (time.perf_counter() - t) / N
+    t = time.perf_counter()
+    for _ in range(N): build_core()
+    bc_alone = (time.perf_counter() - t) / N
+    print(f"\nbuild_core() reuse (the real win, #67): {bc_alone*1e3:.3f} ms alone ({bc_alone/bc_per*100:.0f}% of a run)"
+          f"  |  per run {bc_per*1e3:.3f} ms  ->  reuse {bc_reuse*1e3:.3f} ms ({bc_per/bc_reuse:.1f}x)")
+
+    # Inside the engine time: model compile dominates the solve (warm). A further, smaller
+    # engine-level lever is reusing one compiled roadrunner across a same-model sweep.
     import roadrunner
     import tellurium as te
-    sbml = te.antimonyToSBML(members[0].model)
+    sbml = te.antimonyToSBML(M)
     roadrunner.RoadRunner(sbml)  # warm
     t = time.perf_counter(); rr = roadrunner.RoadRunner(sbml); t_compile = time.perf_counter() - t
     t = time.perf_counter(); rr.simulate(0, 20, 21, ["time", "[S1]"]); t_integrate = time.perf_counter() - t
-    print(f"\ninside the engine (warm): compile {t_compile*1e3:.3f} ms "
+    print(f"inside the engine (warm): compile {t_compile*1e3:.3f} ms "
           f"({t_compile/(t_compile+t_integrate)*100:.0f}%)  vs  integrate {t_integrate*1e3:.3f} ms")
-
-    # Optimization: same-model parameter sweep — reuse one compiled model.
-    N, k0s = 30, np.linspace(0.1, 0.6, 30)
-    t = time.perf_counter()
-    for k in k0s:
-        r2 = roadrunner.RoadRunner(sbml); r2.reset(); r2.setValue("k0", float(k)); r2.simulate(0, 20, 21, ["time", "[S1]"])
-    fresh = (time.perf_counter() - t) / N
-    rr = roadrunner.RoadRunner(sbml)
-    t = time.perf_counter()
-    for k in k0s:
-        rr.reset(); rr.setValue("k0", float(k)); rr.simulate(0, 20, 21, ["time", "[S1]"])
-    reuse = (time.perf_counter() - t) / N
-    print(f"same-model k0 sweep: rebuild {fresh*1e3:.3f} ms/run  vs  reuse {reuse*1e3:.3f} ms/run  "
-          f"({fresh/reuse:.1f}x)")
 
 
 if __name__ == "__main__":
