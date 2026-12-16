@@ -38,5 +38,6 @@
     "cancellation": false,
     "diagnostics": true,
     "self_test": false
-  }
+  },
+  "tests": { "vectors": "@PRAENORA_MODULE_TEST_VECTORS@" }
 }

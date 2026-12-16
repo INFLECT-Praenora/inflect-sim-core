@@ -4,10 +4,12 @@ Fast tests check parameters and model loading. Tests marked slow run tellurium t
 (pytest -m slow); the module-class test also needs praenora.sdk (praenora-runtime's python/
 directory on the path) and skips without it.
 """
+import base64
 import copy
 import json
 import os
 import shutil
+from urllib.parse import quote
 
 import pytest
 
@@ -15,6 +17,7 @@ from simcore_predict import core
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLACEHOLDER = os.path.join(HERE, "..", "examples", "ensgen-placeholder")
+VECTORS = os.path.join(HERE, "..", "vectors.json")
 
 
 def load(problem):
@@ -59,6 +62,56 @@ def test_models_are_checked_against_sha256(tmp_path):
         f.write("\n// edited\n")
     with pytest.raises(core.PredictError, match="sha256"):
         core.load_models(one, str(tmp_path))
+
+
+def test_data_uri_models(tmp_path):
+    root, candidates, _ = load("r1")
+    member = copy.deepcopy(candidates["candidates"][0])
+    text = open(os.path.join(root, member["model"]["href"]), "rb").read()
+    for href in ("data:text/plain;base64," + base64.b64encode(text).decode(),
+                 "data:," + quote(text.decode())):
+        member["model"]["href"] = href
+        [(_, loaded)] = core.load_models({"candidates": [member]}, str(tmp_path))
+        assert loaded == text.decode()
+    member["model"]["href"] = "data:;base64,@@@"
+    with pytest.raises(core.PredictError, match="base64"):
+        core.load_models({"candidates": [member]}, str(tmp_path))
+
+
+def test_vectors_file_is_well_formed():
+    with open(VECTORS) as f:
+        vectors = json.load(f)
+    assert vectors["kind"] == "module-test-vectors"
+    [case] = vectors["cases"]
+    assert case["capability"] == {"id": "pmp.predict", "version": "0.1.0"}
+    [tick] = case["ticks"]
+    assert set(tick["inputs"]) == {"candidates", "observations"}
+    assert set(tick["expect"]["outputs"]) == {"predictions"}
+    # Self-contained: the model travels in the message, so the checks need no files.
+    assert all(c["model"]["href"].startswith("data:") for c in tick["inputs"]["candidates"]["candidates"])
+
+
+@pytest.mark.slow
+def test_vectors_match_the_current_output():
+    """The expected output in vectors.json is what the module gives now (within the file's
+    tolerance); regenerate with make_vectors.py after an intended change."""
+    with open(VECTORS) as f:
+        [case] = json.load(f)["cases"]
+    [tick] = case["ticks"]
+    got = core.predict(tick["inputs"]["candidates"], tick["inputs"]["observations"], case["parameters"])
+    want = tick["expect"]["outputs"]["predictions"]
+    tol = tick["expect"]["tolerance"]
+
+    def close(a, b):
+        if isinstance(a, dict):
+            return isinstance(b, dict) and a.keys() == b.keys() and all(close(a[k], b[k]) for k in a)
+        if isinstance(a, list):
+            return isinstance(b, list) and len(a) == len(b) and all(close(x, y) for x, y in zip(a, b))
+        if isinstance(a, float) and isinstance(b, (int, float)):
+            return abs(a - b) <= tol["absolute"] + tol["relative"] * abs(b)
+        return a == b
+
+    assert close(got, want)
 
 
 @pytest.mark.slow

@@ -4,7 +4,8 @@ Everything here is plain Python over plain dicts (the `data` of the runtime's me
 be tested without praenora.sdk. module.py is the thin class the runtime calls.
 
 Message layout (PROVISIONAL, pending the team's contract):
-  in   pmp.candidate-set@0.1.0: candidates[] {id, model {href, sha256}, parameters, status, origin, x-...}
+  in   pmp.candidate-set@0.1.0: candidates[] {id, model {href, sha256}, parameters, status, origin, x-...};
+       href: a local path (relative to the model_root parameter), a file:// URI or a data: URI
        pmp.observation-batch@0.1.0: window {start, end}, time_unit, observations[] {series_id, variable_id, ...}
   out  pmp.prediction-set@0.1.0: issued_at (= the window's end), time_unit, and one row per member,
        variable and output time: {series_id, variable_id, time, prediction_kind "state",
@@ -13,11 +14,13 @@ Message layout (PROVISIONAL, pending the team's contract):
        its flags, error and x- fields, so UQ can see what was left out.
 """
 
+import base64
+import binascii
 import hashlib
 import math
 import os
 import tempfile
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, unquote_to_bytes, urlparse
 
 PREDICTION_KIND = "state"
 DEFAULTS = {"horizon": 10.0, "output_interval": 1.0, "engine": "tellurium", "variables": None,
@@ -66,8 +69,31 @@ def resolve_href(href, model_root):
     return href if os.path.isabs(href) else os.path.join(model_root, href)
 
 
+def read_model(href, model_root):
+    """(bytes, label) of a model. href is a local path or file:// URI (see resolve_href), or an RFC 2397
+    data: URI carrying the model in the message itself, base64 (data:...;base64,<text>) or
+    percent-encoded. A data: URI makes a candidate set self-contained: the test vectors use one,
+    because the contract checks run in a working directory the module cannot know."""
+    if isinstance(href, str) and href[:5].lower() == "data:":
+        header, sep, payload = href[5:].partition(",")
+        if not sep:
+            raise PredictError("model.href: a data: URI needs a comma before its data")
+        if header.lower().endswith(";base64"):
+            try:
+                return base64.b64decode(payload, validate=True), "the data: URI"
+            except (binascii.Error, ValueError):
+                raise PredictError("model.href: the data: URI is not valid base64")
+        return unquote_to_bytes(payload), "the data: URI"
+    path = resolve_href(href, model_root)
+    try:
+        with open(path, "rb") as f:
+            return f.read(), path
+    except OSError as e:
+        raise PredictError("cannot read %s (%s)" % (path, e.strerror))
+
+
 def load_models(candidate_set, model_root):
-    """[(candidate, Antimony text)] in the message's order; checks each file against its sha256."""
+    """[(candidate, Antimony text)] in the message's order; checks each model against its sha256."""
     candidates = candidate_set.get("candidates") if isinstance(candidate_set, dict) else None
     if not isinstance(candidates, list) or not candidates:
         raise PredictError("the candidate set has no candidates")
@@ -78,14 +104,16 @@ def load_models(candidate_set, model_root):
         if c["id"] in seen:
             raise PredictError("candidate id %r appears twice" % c["id"])
         seen.add(c["id"])
-        path = resolve_href(c["model"].get("href"), model_root)
         try:
-            data = open(path, "rb").read()
-        except OSError as e:
-            raise PredictError("candidate %s: cannot read %s (%s)" % (c["id"], path, e.strerror))
+            data, label = read_model(c["model"].get("href"), model_root)
+        except PredictError as e:
+            raise PredictError("candidate %s: %s" % (c["id"], e))
         if hashlib.sha256(data).hexdigest() != c["model"].get("sha256"):
-            raise PredictError("candidate %s: %s does not match its sha256" % (c["id"], path))
-        out.append((c, data.decode("utf-8")))
+            raise PredictError("candidate %s: %s does not match its sha256" % (c["id"], label))
+        try:
+            out.append((c, data.decode("utf-8")))
+        except UnicodeDecodeError:
+            raise PredictError("candidate %s: the model is not UTF-8 text" % c["id"])
     return out
 
 
