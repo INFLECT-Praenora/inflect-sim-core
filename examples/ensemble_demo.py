@@ -1,23 +1,28 @@
-"""Ensemble demo: random Antimony models -> one xarray cube, with run profiling.
+"""Ensemble demo: random Antimony models -> one xarray cube, with performance diagnostics.
 
 Build a few random models that share the same species (S1, S2, S3) but differ in
 reaction topology and rate constants, run them through simulate_ensemble(), read
-the (member x time) xarray cube back, and report results + process-bigraph's
-per-member timing profile (every run executes inside a Composite).
+the (member x time) xarray cube back, and report results + performance.
+
+Timing categories (each run's `.profile` is process-bigraph's timing_summary):
+  * ENGINE  = profile["process_time"]  -> the engine's own work (SBML compile + integrate)
+  * PROCESS-BIGRAPH OVERHEAD = profile["framework_time"] -> composition orchestration
+The engine time is mostly roadrunner model COMPILE, not the ODE solve; the pbg
+overhead is a small slice. See below.
 
 Run:  uv run python examples/ensemble_demo.py
-The ProcessPoolExecutor uses spawn, so the run is guarded by __main__.
 The notebook/HTML version (ensemble_demo.ipynb / .html) adds the plots.
 """
 from __future__ import annotations
 
 import random
 import tempfile
+import time
 
 import numpy as np
 import xarray as xr
 
-from viva_simulation_core import simulate_ensemble, EnsembleMember, EnsembleRequest
+from viva_simulation_core import simulate, simulate_ensemble, EnsembleMember, EnsembleRequest
 
 SPECIES = ["S1", "S2", "S3"]
 EDGES = [("S1", "S2"), ("S2", "S3"), ("S3", "S1"), ("S1", "S3"), ("S2", "S1")]
@@ -52,34 +57,69 @@ def main() -> None:
 
     # --- 1. Input: the models (shared species, varied reactions + params) ---
     print(f"INPUT — shared species {SPECIES}; each model varies reactions + rates\n")
-    print("example model (member 0):\n" + members[0].model)
-    print(f"\n{'member':<9}{'#rxns':<7}{'k0 override':<13}reactions")
+    print(f"{'member':<9}{'#rxns':<7}{'k0 override':<13}reactions")
     for m in members:
-        rxns = _reactions(m.model)
-        arrows = ", ".join(r.split(";")[0].split(":")[1].strip() for r in rxns)
-        print(f"{m.metadata['label']:<9}{len(rxns):<7}{m.parameters['k0']:<13}{arrows}")
+        arrows = ", ".join(r.split(";")[0].split(":")[1].strip() for r in _reactions(m.model))
+        print(f"{m.metadata['label']:<9}{len(_reactions(m.model)):<7}{m.parameters['k0']:<13}{arrows}")
+
+    # Warm up the engine once (roadrunner JIT) so the per-member profile is steady-state.
+    simulate(members[0].model, model_format="antimony", observables=SPECIES,
+             duration=20.0, interval=1.0, engine="tellurium")
 
     # --- 2. Run ---
+    # max_workers=1 (serial) so the per-member profile is warm + clean. For real
+    # parallelism set max_workers>1 to fan members across a ProcessPoolExecutor
+    # (each worker starts cold, so it pays roadrunner's one-time JIT warm-up once).
     out = tempfile.mkdtemp() + "/ensemble_demo.zarr"
-    req = EnsembleRequest(duration=20.0, interval=1.0, observables=SPECIES, engine="tellurium")
+    req = EnsembleRequest(duration=20.0, interval=1.0, observables=SPECIES,
+                          engine="tellurium", max_workers=1)
     result = simulate_ensemble(members, req, out_uri=out)
     ds = xr.open_dataset(result.out_uri, engine="zarr")
 
-    # --- 3. Results table (final value per observable per member) ---
+    # --- 3. Results table ---
     print(f"\nRESULTS — cube {dict(ds.sizes)}")
     print(f"{'member':<9}{'param_k0':<10}" + "".join(f"{s+'(end)':<12}" for s in SPECIES))
     for i in range(ds.sizes["member"]):
         finals = "".join(f"{float(ds[s].isel(member=i, time=-1)):<12.4f}" for s in SPECIES)
         print(f"{str(ds['label'].values[i]):<9}{float(ds['param_k0'].values[i]):<10}{finals}")
 
-    # --- 4. Runtime & performance (per-member process-bigraph profile) ---
-    print(f"\nPERFORMANCE — {result.n_members} members in {result.wall_s:.4f} s "
-          f"({result.n_members / result.wall_s:.1f} members/s)")
-    print(f"{'member':<9}{'wall_s':<10}{'process_s':<11}{'framework_s':<13}in-proc%")
-    for m in result.members:
-        p = m["profile"]
-        print(f"{m['metadata']['label']:<9}{m['wall_s']:<10.4f}{p['process_time']:<11.4f}"
-              f"{p['framework_time']:<13.4f}{p['fraction_in_processes'] * 100:5.0f}%")
+    # --- 4. Performance diagnostics ---
+    profs = [m["profile"] for m in result.members]
+    eng = [p["process_time"] for p in profs]        # engine (simulation work)
+    ovh = [p["framework_time"] for p in profs]       # process-bigraph overhead
+    print("\nPERFORMANCE — per-member (engine = SBML compile + integrate; pbg = orchestration)")
+    print(f"{'member':<9}{'engine_ms':<11}{'pbg_ovh_ms':<12}pbg_ovh%")
+    for m, e, o in zip(result.members, eng, ovh):
+        print(f"{m['metadata']['label']:<9}{e*1e3:<11.3f}{o*1e3:<12.3f}{o/(e+o)*100:.1f}")
+
+    compute = sum(p["total"] for p in profs)
+    print(f"\nensemble wall: {result.wall_s*1e3:.1f} ms  ({result.n_members/result.wall_s:.1f} members/s)"
+          f"  | compute {compute*1e3:.1f} ms  | overhead {(result.wall_s-compute)*1e3:.1f} ms"
+          f" (xarray assemble + zarr write; + pool spawn when parallel)")
+
+    # Inside the engine time: model compile dominates the solve (warm).
+    import roadrunner
+    import tellurium as te
+    sbml = te.antimonyToSBML(members[0].model)
+    roadrunner.RoadRunner(sbml)  # warm
+    t = time.perf_counter(); rr = roadrunner.RoadRunner(sbml); t_compile = time.perf_counter() - t
+    t = time.perf_counter(); rr.simulate(0, 20, 21, ["time", "[S1]"]); t_integrate = time.perf_counter() - t
+    print(f"\ninside the engine (warm): compile {t_compile*1e3:.3f} ms "
+          f"({t_compile/(t_compile+t_integrate)*100:.0f}%)  vs  integrate {t_integrate*1e3:.3f} ms")
+
+    # Optimization: same-model parameter sweep — reuse one compiled model.
+    N, k0s = 30, np.linspace(0.1, 0.6, 30)
+    t = time.perf_counter()
+    for k in k0s:
+        r2 = roadrunner.RoadRunner(sbml); r2.reset(); r2.setValue("k0", float(k)); r2.simulate(0, 20, 21, ["time", "[S1]"])
+    fresh = (time.perf_counter() - t) / N
+    rr = roadrunner.RoadRunner(sbml)
+    t = time.perf_counter()
+    for k in k0s:
+        rr.reset(); rr.setValue("k0", float(k)); rr.simulate(0, 20, 21, ["time", "[S1]"])
+    reuse = (time.perf_counter() - t) / N
+    print(f"same-model k0 sweep: rebuild {fresh*1e3:.3f} ms/run  vs  reuse {reuse*1e3:.3f} ms/run  "
+          f"({fresh/reuse:.1f}x)")
 
 
 if __name__ == "__main__":
