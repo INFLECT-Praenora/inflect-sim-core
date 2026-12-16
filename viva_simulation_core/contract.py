@@ -267,7 +267,7 @@ def _row_time(row: dict) -> float:
     return row.get("global_time", row.get("time", 0.0))
 
 
-def _run_composite(cid: str, req: SimulationRequest):
+def _run_composite(cid: str, req: SimulationRequest, core=None):
     """Run a registered composite for ``req.duration`` and read its emitted rows.
 
     ``cid`` is the composite's registered dotted id. A curated inflect-models-db model is
@@ -303,7 +303,8 @@ def _run_composite(cid: str, req: SimulationRequest):
     from process_bigraph.composite_spec import get as get_spec
     import importlib
     from .core import build_core
-    core = build_core(); core.register_link("ram-emitter", RAMEmitter)
+    core = core if core is not None else build_core()   # reuse a caller-supplied core
+    core.register_link("ram-emitter", RAMEmitter)        # idempotent
     spec = get_spec(cid)
     if spec is None and "." in cid:
         importlib.import_module(cid.rsplit(".", 1)[0]); spec = get_spec(cid)
@@ -497,15 +498,16 @@ def _make_engine_step_cls():
     return _EngineTrajectoryStep
 
 
-def _run_sbml_via_composite(sbml: str, engine: str, req: SimulationRequest):
+def _run_sbml_via_composite(sbml: str, engine: str, req: SimulationRequest, core=None):
     """Run an SBML model INSIDE a process-bigraph Composite, so every run is a
     composite run carrying a timing profile. tellurium/copasi run their imported
     `<Engine>TrajectoryStep` (from the engine wrapper); pysces runs the engine-core
     FullReportUTCStep wrapped in a local Step. All produce the same ``{"results": ...,
-    "wall": ...}`` result. Returns ``(results, wall, profile)``."""
+    "wall": ...}`` result. A caller may pass a prebuilt ``core`` to reuse across runs.
+    Returns ``(results, wall, profile)``."""
     from process_bigraph import Composite
     from .core import build_core
-    core = build_core()
+    core = core if core is not None else build_core()   # reuse a caller-supplied core
     if engine in _IMPORTED_TRAJECTORY_STEPS:
         import importlib
         mod, cls = _IMPORTED_TRAJECTORY_STEPS[engine]
@@ -556,14 +558,15 @@ def _gate_engine(kind: str, engine: str) -> None:
             f"    pip install 'simulation-core[{extra}]'")
 
 
-def _run(kind: str, payload, engine: str, req: SimulationRequest):
+def _run(kind: str, payload, engine: str, req: SimulationRequest, core=None):
     """Every run is a process-bigraph Composite run, returning
     ``(results, wall, profile)`` — a registered composite, or an SBML model run
-    through its engine's FullReportUTCStep inside a Composite."""
+    through its engine's FullReportUTCStep inside a Composite. A caller may pass a
+    prebuilt ``core`` to reuse it across runs (e.g. an ensemble building it once)."""
     if kind == "composite":
-        return _run_composite(payload, req)
+        return _run_composite(payload, req, core=core)
     _gate_engine(kind, engine)
-    return _run_sbml_via_composite(payload, engine, req)
+    return _run_sbml_via_composite(payload, engine, req, core=core)
 
 
 def _run_isolated(kind: str, payload, engine: str, req: SimulationRequest,
@@ -743,7 +746,7 @@ def verify(results: dict, req: SimulationRequest, cross: dict | None = None,
 # --------------------------------------------------------------------- the front door
 
 def simulate(model: Any, request: SimulationRequest | None = None, *,
-             scenario: str | None = None, **kwargs) -> SimulationResult:
+             scenario: str | None = None, core: Any = None, **kwargs) -> SimulationResult:
     """Run ``model`` and return results + verification. One interface, any engine.
 
     ``model`` is an SBML/Antimony string or file path, a dotted registered-composite
@@ -768,7 +771,7 @@ def simulate(model: Any, request: SimulationRequest | None = None, *,
     req = request or SimulationRequest(**kwargs)
     kind, payload = _resolve_model(model, req)
     try:
-        results, wall, profile = _run(kind, payload, req.engine, req)
+        results, wall, profile = _run(kind, payload, req.engine, req, core=core)
     except (NotImplementedError, RecursionError):   # RuntimeError subclasses that mean a code defect
         raise
     except RuntimeError as e:   # an engine failing mid-run; bad input is a ValueError, raised earlier

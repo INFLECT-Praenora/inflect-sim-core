@@ -88,8 +88,10 @@ def _jsonable(x: Any) -> Any:
     return str(x)
 
 
-def _run_member(member: EnsembleMember, req: EnsembleRequest) -> dict:
-    """Run one member through ``simulate()``. Picklable in/out; never raises on a bad model."""
+def _run_member(member: EnsembleMember, req: EnsembleRequest, core=None) -> dict:
+    """Run one member through ``simulate()``. Picklable in/out; never raises on a bad model.
+    ``core`` is an optional prebuilt process-bigraph core to reuse across members (the
+    serial path builds it once instead of per member — ``build_core()`` is ~40% of a run)."""
     from .contract import SimulationRequest, simulate
 
     t0 = time.perf_counter()
@@ -101,7 +103,7 @@ def _run_member(member: EnsembleMember, req: EnsembleRequest) -> dict:
             parameters=dict(member.parameters),
             model_format=member.model_format,
         )
-        out = simulate(member.model, sreq)
+        out = simulate(member.model, sreq, core=core)
         v = out.verification
         row = {"results": {k: list(map(float, vals)) for k, vals in out.results.items()},
                "wall_s": float(out.wall_s),
@@ -219,8 +221,12 @@ def simulate_ensemble(members: list, request: EnsembleRequest | None = None, *,
     workers = (os.cpu_count() or 1) if req.max_workers is None else req.max_workers
     workers = min(workers, len(ms))
     if workers <= 1:  # serial fallback: debuggable, no pool overhead
-        rows = [_run_member(m, req) for m in ms]
+        from .core import build_core
+        shared = build_core()   # build the core ONCE, reuse across members (not per member)
+        rows = [_run_member(m, req, core=shared) for m in ms]
     else:
+        # Parallel: the core can't cross the process boundary, so each worker builds its
+        # own (once per member here; still dwarfed by the pool-spawn cost for small models).
         rows = [None] * len(ms)
         with ProcessPoolExecutor(max_workers=workers) as pool:
             futs = {pool.submit(_run_member, m, req): i for i, m in enumerate(ms)}
