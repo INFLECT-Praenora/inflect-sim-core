@@ -9,6 +9,9 @@ runtime's forecast workflow (`pmp.continuous-forecast`: propose → curate → p
    (`simulate_ensemble`, in one process) from t = 0 to the window's end plus the horizon;
 3. returns the forecasts (`predictions`, a `pmp.prediction-set`) from the window's end onward.
    These are the raw input for uncertainty quantification.
+4. optionally (`output_dir`) keeps the whole ensemble as a zarr zip store and puts a reference to
+   it in the message (`x-ensemble`: `href` + `sha256`). This is the proposed hand-off to UQ for
+   large ensembles; the JSON rows can then be switched off (`rows: none`).
 
 It's a thin wrapper: everything that simulates is in the library. The runtime can't load a Python
 library as a workflow step; it loads modules, i.e. a manifest plus a class it calls.
@@ -39,6 +42,8 @@ library as a workflow step; it loads modules, i.e. a manifest plus a class it ca
 | `variables` | identity | `{variable_id: model species id}`. By default each observed `variable_id` is taken as a species id |
 | `model_root` | `"."` | Directory that relative model `href`s are resolved against. Also accepted: absolute paths, `file://` URIs, and `data:` URIs carrying the model inside the message (base64 or percent-encoded). Other URL schemes are refused |
 | `time_scale` | 1 | Model time units per data time unit |
+| `output_dir` | none | Keep the ensemble as `<output_dir>/<series>-issued-<time>.zarr.zip` and reference it in `x-ensemble`. A relative path is relative to the process's working directory, and so is the `href` in the message |
+| `rows` | `"all"` | `"all"`: one JSON row per member, variable and time. `"none"`: no rows, only the store's reference (needs `output_dir`) |
 
 ## Message layout (provisional)
 
@@ -57,8 +62,34 @@ library as a workflow step; it loads modules, i.e. a manifest plus a class it ca
   sim-core's checks (a solver failure, non-finite or inadmissible values) gives no rows, but is
   listed here, so UQ can see what was left out.
 - `x-engine`.
+- `x-ensemble` (with `output_dir`): `{href, sha256, format: "zarr-zip", variables, time_scale,
+  members}`. `variables` maps each `variable_id` to the species name used in the store.
 
 There are no quantiles: computing those is UQ's job.
+
+## The kept ensemble store (`output_dir`)
+
+- **What it holds:** sim-core's ensemble dataset: one variable per species, dimensions
+  (`member`, `time`), for every member, failed ones as NaN. It covers the whole run, from model
+  time 0 to the horizon's end, so it also includes the fitted period. Alongside are each member's
+  parameters, metadata and `ran` / `finite` / `admissible` flags.
+- **One file per tick:** `<series>-issued-<window end>.zarr.zip`. It's written under a temporary
+  name and renamed when complete.
+- **Repeatable:** identical runs give a byte-identical file, so the `sha256` in the message is
+  stable and the runtime's determinism check holds. The module drops sim-core's `created_at`
+  attribute (the clock time of the run) and zips with fixed metadata: entries sorted, stored
+  uncompressed (zarr's chunks are compressed already), fixed timestamps.
+- **Reading it, without unzipping:**
+  ```python
+  import xarray as xr, zarr
+  ds = xr.open_zarr(zarr.storage.ZipStore(href, mode="r"))
+  ```
+- **What it saves:** for the full R3 placeholder (20 members, forecast to t = 40), the store is
+  24 KB, against 130 KB of JSON rows. With `rows: none`, the message is about 5 KB. JSON rows grow
+  by about 170 bytes per member, variable and time, and a module's output is capped at 256 MiB.
+- **Not managed by the runtime:** the runtime records and replays messages, not the store. Keep
+  the files for as long as runs may be replayed or checked, and keep `output_dir` outside the run's
+  managed `outputs/` folder.
 
 ## Running the tests
 
@@ -68,7 +99,8 @@ From the repository root, with the library installed (`uv sync --extra tellurium
 uv run pytest praenora_module/tests -m "slow or not slow"
 ```
 
-- The fast tests (parameters, hrefs, sha256 checks) also run in the repo's default `pytest`.
+- The fast tests (parameters, hrefs, sha256 checks, store names) also run in the repo's default
+  `pytest`.
 - The slow ones run tellurium.
 - The module-class test also needs `praenora.sdk`. Put praenora-runtime's `python/` directory on
   `PYTHONPATH`; without it, that test is skipped.
@@ -113,13 +145,15 @@ The exact path depends on the helper's output directory (by default `<binary dir
 
 - [x] Test vectors (`vectors.json`, wired in with `TEST_VECTORS`).
 - [ ] Agree the message layout (the contract); regenerate the vectors if it changes.
-- [ ] Hand-off to UQ (proposed): the module currently returns the forecasts as
-      `pmp.prediction-set` JSON rows, built from sim-core's zarr output, which it writes to a
-      temporary folder. The proposed direction is to keep the zarr, which is sim-core's format for
-      UQ input, and pass it by reference: the module writes it to a lasting location and the JSON
-      message carries its `href` + `sha256`. To settle with TJ and the UQ owner: where the zarr is
-      stored, how it's fingerprinted (a zarr is a folder), and making its bytes repeatable (today
-      it records a creation time).
+- [x] Zarr hand-off: `output_dir` keeps the ensemble as a repeatable zarr zip store,
+      referenced in `x-ensemble` (`href` + `sha256`); `rows: none` leaves the JSON rows out.
+- [ ] Agree the hand-off with TJ and the UQ owner:
+  - zarr by reference as the main output (and `rows: none` as the default);
+  - where the stores live, and for how long;
+  - whether `x-ensemble` stays an `x-` field or becomes a message type in the runtime's catalog.
+- [ ] sim-core: an option to leave out `created_at`, and to keep numeric member metadata (e.g.
+      `x-fitness`) as numbers. For now the module drops `created_at` itself, and metadata arrives
+      in the store as text.
 - [ ] A workflow definition and config for the harness: the placeholder's `candidates.json` as a
       `json-document` input → predict, later Ron's propose step.
 - [ ] Build and run in TJ's harness; check the manifest against the runtime's validator.

@@ -12,6 +12,10 @@ Message layout (PROVISIONAL, pending the team's contract):
        value, draw (the member's position), x-candidate (its id)}. Members whose run failed sim-core's
        checks give no rows; every member, failed or not, is listed in the top-level x-members with
        its flags, error and x- fields, so UQ can see what was left out.
+       With the parameter output_dir, the whole ensemble is also kept as a zarr zip store
+       (<output_dir>/<series>-issued-<time>.zarr.zip, byte-identical for identical runs) and the
+       message carries x-ensemble {href, sha256, format "zarr-zip", variables, time_scale, members}:
+       the proposed hand-off to UQ. rows: "none" then leaves the JSON rows out.
 """
 
 import base64
@@ -19,12 +23,15 @@ import binascii
 import hashlib
 import math
 import os
+import re
 import tempfile
+import zipfile
 from urllib.parse import unquote, unquote_to_bytes, urlparse
 
 PREDICTION_KIND = "state"
 DEFAULTS = {"horizon": 10.0, "output_interval": 1.0, "engine": "tellurium", "variables": None,
-            "model_root": ".", "time_scale": 1.0}
+            "model_root": ".", "time_scale": 1.0, "output_dir": None, "rows": "all"}
+ROWS = ("all", "none")
 # Relative tolerance when matching the simulator's time grid to the requested output times.
 _TIME_TOL = 1e-9
 
@@ -50,6 +57,12 @@ def parameters(raw):
         raise PredictError("engine must be a non-empty string")
     if not isinstance(p["model_root"], str):
         raise PredictError("model_root must be a string")
+    if p["output_dir"] is not None and not (isinstance(p["output_dir"], str) and p["output_dir"]):
+        raise PredictError("output_dir must be a non-empty string")
+    if p["rows"] not in ROWS:
+        raise PredictError("rows must be one of %s" % ", ".join(ROWS))
+    if p["rows"] == "none" and p["output_dir"] is None:
+        raise PredictError("rows: none needs output_dir, or the step would return no forecasts")
     v = p["variables"]
     if v is not None and not (isinstance(v, dict) and v and
                               all(isinstance(a, str) and isinstance(b, str) for a, b in v.items())):
@@ -137,7 +150,11 @@ def window_of(batch):
 
 
 def _run(models, species, p, model_end, model_interval):
-    """Run the members with sim-core; returns (time axis, {species: member x time array}, members)."""
+    """Run the members with sim-core; returns (the ensemble as an xarray.Dataset, member summaries).
+
+    simulate_ensemble writes its result as a zarr store (out_uri is required); it goes to a temporary
+    directory and is read back into memory. When the step keeps the store (output_dir), keep_store()
+    writes it again as a single repeatable file."""
     import xarray as xr
     from viva_simulation_core.ensemble import EnsembleMember, EnsembleRequest, simulate_ensemble
 
@@ -146,15 +163,57 @@ def _run(models, species, p, model_end, model_interval):
                for c, text in models]
     request = EnsembleRequest(duration=model_end, interval=model_interval, observables=list(species),
                               engine=p["engine"], max_workers=1)  # one process: safe in the runtime
-    # simulate_ensemble writes its result as a zarr store (out_uri is required). The provisional
-    # output layout is JSON rows, so the store goes to a temporary directory and is read back. The
-    # proposed hand-off to UQ keeps the zarr instead and passes it by reference (href + sha256);
-    # see "Still to do" in README.md.
     with tempfile.TemporaryDirectory(prefix="simcore-predict-") as tmp:
         result = simulate_ensemble(members, request, out_uri=os.path.join(tmp, "ensemble.zarr"))
         ds = xr.open_zarr(os.path.join(tmp, "ensemble.zarr")).load()
-    values = {s: ds[s].values for s in species}
-    return ds["time"].values, values, result.members
+    return ds, result.members
+
+
+def _zip_deterministic(src, dst):
+    """Packs the store directory src into the zip file dst, byte-identical for identical content:
+    entries sorted, stored uncompressed (zarr's chunks are compressed already), and every entry with
+    the same fixed time, permissions and creating system."""
+    files = sorted(os.path.relpath(os.path.join(d, f), src).replace(os.sep, "/")
+                   for d, _, names in os.walk(src) for f in names)
+    with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as z:
+        for rel in files:
+            info = zipfile.ZipInfo(rel, date_time=(1980, 1, 1, 0, 0, 0))
+            info.create_system = 3              # the same on every platform
+            info.external_attr = 0o644 << 16
+            info.compress_type = zipfile.ZIP_STORED
+            with open(os.path.join(src, rel), "rb") as f:
+                z.writestr(info, f.read())
+
+
+def keep_store(ds, output_dir, name):
+    """Writes the ensemble dataset to output_dir/name as a zarr zip store and returns (href, sha256).
+
+    The store must be byte-identical for identical runs (the runtime's determinism check compares the
+    message, which carries the sha256), so the attributes that vary from run to run are dropped:
+    sim-core's created_at (the clock time of the run)."""
+    ds = ds.copy()
+    ds.attrs = {k: v for k, v in ds.attrs.items() if k != "created_at"}
+    for v in ds.variables.values():
+        v.encoding = {}  # write with xarray's defaults, not the temporary store's
+    try:
+        os.makedirs(output_dir, exist_ok=True)
+    except OSError as e:
+        raise PredictError("cannot create output_dir %s (%s)" % (output_dir, e.strerror))
+    href = os.path.join(output_dir, name)
+    with tempfile.TemporaryDirectory(prefix="simcore-predict-") as tmp:
+        store = os.path.join(tmp, "ensemble.zarr")
+        ds.to_zarr(store, mode="w", consolidated=True)
+        part = href + ".part"  # complete before it appears under its name
+        _zip_deterministic(store, part)
+        os.replace(part, href)
+    with open(href, "rb") as f:
+        return href, hashlib.sha256(f.read()).hexdigest()
+
+
+def store_name(series, issued_at):
+    """The file name of a tick's store: <series>-issued-<time>.zarr.zip, safe on every platform."""
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", series)
+    return "%s-issued-%s.zarr.zip" % (safe, format(issued_at, "g"))
 
 
 def predict(candidate_set, observation_batch, raw_parameters=None):
@@ -168,8 +227,9 @@ def predict(candidate_set, observation_batch, raw_parameters=None):
     n = int(math.floor(p["horizon"] / p["output_interval"] * (1 + _TIME_TOL)))
     times = [window_end + j * p["output_interval"] for j in range(n + 1)]
     scale = p["time_scale"]  # model time units per data time unit
-    axis, values, members = _run(models, list(mapping.values()), p,
-                                 times[-1] * scale, p["output_interval"] * scale)
+    ds, members = _run(models, list(mapping.values()), p, times[-1] * scale, p["output_interval"] * scale)
+    axis = ds["time"].values
+    values = {s: ds[s].values for s in mapping.values()}
     # Index of each output time on the simulator's grid (which starts at 0).
     index = []
     for t in times:
@@ -186,7 +246,7 @@ def predict(candidate_set, observation_batch, raw_parameters=None):
                        "finite": member["finite"], "admissible": member["admissible"],
                        "error": member["error"], "used": ok,
                        **{k: v for k, v in candidate.items() if k.startswith("x-")}})
-        if not ok:
+        if not ok or p["rows"] == "none":
             continue
         for variable, species in mapping.items():
             column = values[species][draw]
@@ -194,5 +254,14 @@ def predict(candidate_set, observation_batch, raw_parameters=None):
                 rows.append({"series_id": series, "variable_id": variable, "time": t,
                              "prediction_kind": PREDICTION_KIND, "value": float(column[k]),
                              "draw": draw, "x-candidate": candidate["id"]})
-    return {"issued_at": window_end, "time_unit": unit, "predictions": rows,
-            "x-members": listed, "x-engine": p["engine"]}
+    out = {"issued_at": window_end, "time_unit": unit, "predictions": rows,
+           "x-members": listed, "x-engine": p["engine"]}
+    if p["output_dir"] is not None:
+        href, digest = keep_store(ds, p["output_dir"], store_name(series, window_end))
+        out["x-ensemble"] = {
+            "href": href, "sha256": digest, "format": "zarr-zip",
+            # The store holds every member (failed ones as NaN, with their ran/finite/admissible
+            # flags) over the whole run, from model time 0 to the horizon's end.
+            "variables": dict(mapping), "time_scale": scale, "members": len(members),
+        }
+    return out

@@ -29,7 +29,17 @@
         "description": "variable_id -> model species id; default: each observed variable_id is a species id"
       },
       "model_root": { "type": "string", "default": "." },
-      "time_scale": { "type": "number", "exclusiveMinimum": 0, "default": 1.0 }
+      "time_scale": { "type": "number", "exclusiveMinimum": 0, "default": 1.0 },
+      "output_dir": {
+        "type": "string",
+        "minLength": 1,
+        "description": "keep the ensemble as <output_dir>/<series>-issued-<time>.zarr.zip and reference it in x-ensemble"
+      },
+      "rows": {
+        "enum": ["all", "none"],
+        "default": "all",
+        "description": "JSON rows per member, variable and time, or none (needs output_dir)"
+      }
     },
     "additionalProperties": false
   },

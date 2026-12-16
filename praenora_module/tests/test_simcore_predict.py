@@ -6,6 +6,7 @@ directory on the path) and skips without it.
 """
 import base64
 import copy
+import hashlib
 import json
 import os
 import shutil
@@ -38,10 +39,18 @@ def subset(candidates, ids):
 def test_parameters_defaults_and_checks():
     p = core.parameters(None)
     assert p["horizon"] == 10.0 and p["engine"] == "tellurium" and p["variables"] is None
+    assert p["output_dir"] is None and p["rows"] == "all"
     for bad in ({"horizon": 0}, {"output_interval": -1}, {"time_scale": True}, {"engine": ""},
-                {"variables": {}}, {"variables": {"A": 1}}, {"nope": 1}):
+                {"variables": {}}, {"variables": {"A": 1}}, {"nope": 1}, {"output_dir": ""},
+                {"rows": "some"}, {"rows": "none"}):  # rows none without output_dir: no forecasts
         with pytest.raises(core.PredictError):
             core.parameters(bad)
+    assert core.parameters({"rows": "none", "output_dir": "out"})["rows"] == "none"
+
+
+def test_store_names():
+    assert core.store_name("r3", 20.0) == "r3-issued-20.zarr.zip"
+    assert core.store_name("patient 7/a", 1.5) == "patient_7_a-issued-1.5.zarr.zip"
 
 
 def test_href_forms(tmp_path):
@@ -145,6 +154,51 @@ def test_failed_member_is_listed_not_predicted():
     assert by_id[failing]["error"]
     assert {r["x-candidate"] for r in data["predictions"]} == {good}
     assert {r["variable_id"] for r in data["predictions"]} == {"Drug_blood", "Cyt_tissue"}
+
+
+@pytest.mark.slow
+def test_kept_store_is_referenced_repeatable_and_readable(tmp_path):
+    """With output_dir the ensemble is kept as a zarr zip store; the message references it by href
+    and sha256; identical runs give a byte-identical file; and the store holds what the rows say."""
+    import xarray as xr
+    import zarr
+
+    root, candidates, observations = load("r3")
+    ids = {"r3-r3_a-00", "r3-r3_a-01", "r3-r3_b-02"}  # r3_b-02 fails at t ~ 21.6 (see the README)
+    params = {"horizon": 4.0, "output_interval": 1.0, "model_root": root}
+    first = core.predict(subset(candidates, ids), observations,
+                         dict(params, output_dir=str(tmp_path / "a")))
+    second = core.predict(subset(candidates, ids), observations,
+                          dict(params, output_dir=str(tmp_path / "b")))
+
+    ref = first["x-ensemble"]
+    assert ref["href"] == str(tmp_path / "a" / "r3-issued-20.zarr.zip")
+    assert ref["format"] == "zarr-zip" and ref["members"] == 3
+    assert ref["variables"] == {"Drug_blood": "Drug_blood", "Cyt_tissue": "Cyt_tissue"}
+    with open(ref["href"], "rb") as f:
+        data = f.read()
+    assert hashlib.sha256(data).hexdigest() == ref["sha256"]
+    with open(second["x-ensemble"]["href"], "rb") as f:
+        assert f.read() == data  # byte-identical: no clock time, fixed zip metadata
+    assert second["x-ensemble"]["sha256"] == ref["sha256"]
+
+    ds = xr.open_zarr(zarr.storage.ZipStore(ref["href"], mode="r")).load()
+    assert ds.sizes["member"] == 3 and "created_at" not in ds.attrs
+    assert list(ds["ran"].values) == [m["ran"] for m in first["x-members"]]
+    for r in first["predictions"]:  # every row is in the store, at the same member and time
+        k = int(round(r["time"]))
+        assert float(ds[r["variable_id"]].values[r["draw"], k]) == r["value"]
+    json.dumps(first, allow_nan=False)
+
+
+@pytest.mark.slow
+def test_rows_none_leaves_only_the_reference(tmp_path):
+    root, candidates, observations = load("r1")
+    one = subset(candidates, {candidates["candidates"][0]["id"]})
+    data = core.predict(one, observations, {"horizon": 2.0, "model_root": root, "rows": "none",
+                                            "output_dir": str(tmp_path)})
+    assert data["predictions"] == [] and os.path.isfile(data["x-ensemble"]["href"])
+    assert [m["used"] for m in data["x-members"]] == [True]
 
 
 @pytest.mark.slow
