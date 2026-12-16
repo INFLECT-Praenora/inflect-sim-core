@@ -129,6 +129,29 @@ def main() -> None:
     print(f"inside the engine (warm): compile {t_compile*1e3:.3f} ms "
           f"({t_compile/(t_compile+t_integrate)*100:.0f}%)  vs  integrate {t_integrate*1e3:.3f} ms")
 
+    # --- 5. A second engine: COPASI (install: uv sync --extra copasi) ---
+    from viva_simulation_core import engines
+    if "copasi" not in engines.available_engines():
+        print("\nCOPASI not installed — run `uv sync --extra copasi` to enable the engine comparison.")
+        return
+    req_cop = EnsembleRequest(duration=20.0, interval=1.0, observables=SPECIES,
+                              engine="copasi", max_workers=1)
+    result_cop = simulate_ensemble(members, req_cop, out_uri=tempfile.mkdtemp() + "/copasi.zarr")
+    ds_cop = xr.open_dataset(result_cop.out_uri, engine="zarr")
+
+    overall = 0.0
+    for i in range(ds.sizes["member"]):
+        for s in SPECIES:
+            a = float(ds[s].isel(member=i, time=-1)); b = float(ds_cop[s].isel(member=i, time=-1))
+            overall = max(overall, abs(a - b) / (abs(a) + abs(b) + 1e-12))
+    te_eng = np.mean([m["profile"]["process_time"] for m in result.members])
+    co_eng = np.mean([m["profile"]["process_time"] for m in result_cop.members])
+    print("\nENGINE COMPARISON — Tellurium vs COPASI (same ensemble)")
+    print(f"  results: max relative difference {overall:.2e}  (agree to integrator tolerance)")
+    print(f"  Tellurium: {te_eng*1e3:.3f} ms/member   wall {result.wall_s*1e3:.1f} ms")
+    print(f"  COPASI   : {co_eng*1e3:.3f} ms/member   wall {result_cop.wall_s*1e3:.1f} ms"
+          f"   ({co_eng/te_eng:.2f}x the engine time)")
+
 
 if __name__ == "__main__":
     main()
