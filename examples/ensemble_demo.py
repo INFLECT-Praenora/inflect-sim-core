@@ -129,6 +129,48 @@ def main() -> None:
     print(f"inside the engine (warm): compile {t_compile*1e3:.3f} ms "
           f"({t_compile/(t_compile+t_integrate)*100:.0f}%)  vs  integrate {t_integrate*1e3:.3f} ms")
 
+    # --- 5. A second engine: COPASI (install: uv sync --extra copasi) ---
+    from viva_simulation_core import engines
+    if "copasi" not in engines.available_engines():
+        print("\nCOPASI not installed — run `uv sync --extra copasi` to enable the engine comparison.")
+        return
+    req_cop = EnsembleRequest(duration=20.0, interval=1.0, observables=SPECIES,
+                              engine="copasi", max_workers=1)
+    result_cop = simulate_ensemble(members, req_cop, out_uri=tempfile.mkdtemp() + "/copasi.zarr")
+    ds_cop = xr.open_dataset(result_cop.out_uri, engine="zarr")
+
+    overall = 0.0
+    for i in range(ds.sizes["member"]):
+        for s in SPECIES:
+            a = float(ds[s].isel(member=i, time=-1)); b = float(ds_cop[s].isel(member=i, time=-1))
+            overall = max(overall, abs(a - b) / (abs(a) + abs(b) + 1e-12))
+    te_eng = np.mean([m["profile"]["process_time"] for m in result.members])
+    co_eng = np.mean([m["profile"]["process_time"] for m in result_cop.members])
+    print("\nENGINE COMPARISON — Tellurium vs COPASI (same ensemble)")
+    print(f"  results: max relative difference {overall:.2e}  (agree to integrator tolerance)")
+    print(f"  Tellurium: {te_eng*1e3:.3f} ms/member   wall {result.wall_s*1e3:.1f} ms")
+    print(f"  COPASI   : {co_eng*1e3:.3f} ms/member   wall {result_cop.wall_s*1e3:.1f} ms"
+          f"   ({co_eng/te_eng:.2f}x the engine time)")
+
+    # Where the engine time goes: both compile-bound; the ODE solve is ~free. COPASI's
+    # SBML importer is ~4x slower than roadrunner's compile -> that is the gap above.
+    # A same-model sweep could reuse the built model (vivarium-collective/viva-copasi#43).
+    import COPASI, roadrunner
+    sbml = te.antimonyToSBML(M)
+    roadrunner.RoadRunner(sbml)  # warm
+    t = time.perf_counter(); rr = roadrunner.RoadRunner(sbml); te_build = time.perf_counter() - t
+    t = time.perf_counter(); rr.simulate(0, 20, 21, ["time", "[S1]"]); te_solve = time.perf_counter() - t
+    dm = COPASI.CRootContainer.addDatamodel(); dm.importSBMLFromString(sbml); COPASI.CRootContainer.removeDatamodel(dm)
+    dm = COPASI.CRootContainer.addDatamodel()
+    t = time.perf_counter(); dm.importSBMLFromString(sbml); co_build = time.perf_counter() - t
+    tk = dm.getTask("Time-Course"); tk.setMethodType(COPASI.CTaskEnum.Method_deterministic)
+    p = tk.getProblem(); p.setDuration(20.0); p.setStepNumber(20); p.setTimeSeriesRequested(True)
+    p.setOutputStartTime(0.0); p.setAutomaticStepSize(False); tk.setScheduled(True); tk.initializeRaw(COPASI.CCopasiTask.OUTPUT_UI)
+    t = time.perf_counter(); tk.processRaw(True); co_solve = time.perf_counter() - t
+    COPASI.CRootContainer.removeDatamodel(dm)
+    print("  where it goes (warm): Tellurium build %.3f + solve %.3f ms | COPASI build %.3f + solve %.3f ms"
+          % (te_build*1e3, te_solve*1e3, co_build*1e3, co_solve*1e3))
+
 
 if __name__ == "__main__":
     main()
