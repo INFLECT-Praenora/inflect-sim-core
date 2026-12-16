@@ -49,7 +49,7 @@ dependencies = [
     # pysces) stays OPTIONAL — see [project.optional-dependencies] below; pick
     # the ones you want. Engine imports are lazy + guarded, so importing this package
     # (and rendering studies/reports) still works even with no engine resolvable.
-    "viva-tellurium @ git+https://github.com/vivarium-collective/viva-tellurium@7490aa2d6973f130553882bc06c338264a4c89bd",
+    "viva-tellurium @ git+https://github.com/vivarium-collective/viva-tellurium@e6b071d5f22f04e8e2a1ef6f2556c01dd7e7c26a",
 ]
 
 [project.optional-dependencies]
@@ -68,7 +68,7 @@ serve = ["starlette", "uvicorn[standard]"]
 # [project.dependencies]). This extra is kept as a no-op alias so `simulation-core
 # [tellurium]` and the `sbml` / `all` bundles below still resolve.
 tellurium = []
-copasi    = ["viva-copasi @ git+https://github.com/vivarium-collective/viva-copasi.git@aa612b6c9b4b163c9b07c76ceb901679e36a4df5"]
+copasi    = ["viva-copasi @ git+https://github.com/vivarium-collective/viva-copasi.git@af52d11e93d321c430d422a445566088f3111d73"]
 biogears  = ["viva-biogears @ git+https://github.com/vivarium-collective/viva-biogears@62fc86f4adc87079b5fd0f7a996450210935c219"]
 surrogate = ["viva-torch @ git+https://github.com/vivarium-collective/viva-torch@bf1ebcca8bfa9f83b8d79ae0b4438a75376b59b5"]
 rust      = ["viva-rust-core @ git+https://github.com/vivarium-collective/viva-rust-core@a43f6bacc94dd10f41d26fb94a3139cb0869c508"]
@@ -160,7 +160,7 @@ override-dependencies = [
   # roadrunner fixes (notably SBML event-trigger handling). A PyPI version floor,
   # not a git/develop source — no custom index, no source build.
   "libroadrunner>=2.12.0",
-  "viva-tellurium @ git+https://github.com/vivarium-collective/viva-tellurium@7490aa2d6973f130553882bc06c338264a4c89bd",
+  "viva-tellurium @ git+https://github.com/vivarium-collective/viva-tellurium@e6b071d5f22f04e8e2a1ef6f2556c01dd7e7c26a",
   "viva-superpowers[evaluator] @ git+https://github.com/vivarium-collective/viva-superpowers.git@18caf52de58197094acb6a031da13cd4b30cf698",
   "viva-basic-processes @ git+https://github.com/vivarium-collective/viva-basic-processes.git@6df549394fbbc1a513acf0b2fbcde731ec6024d2",
   "viva-workspace @ git+https://github.com/vivarium-collective/viva-workspace.git@4331ef7cb9078eb675a05621abb815e01262cba9",
