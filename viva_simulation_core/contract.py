@@ -83,6 +83,9 @@ class SimulationResult:
     wall_s: float
     verification: VerificationReport
     provenance: dict
+    # process-bigraph's built-in run profile (every run goes through a Composite):
+    # {"total","process_time","framework_time","fraction_in_processes","per_process","top"}.
+    profile: dict | None = None
 
     def as_dict(self) -> dict:
         d = {k: v for k, v in asdict(self).items()}
@@ -455,12 +458,14 @@ def _run_composite(cid: str, req: SimulationRequest):
     doc = spec.to_document(params, core=core)
     doc = doc.get("state", doc)
     comp = Composite({"state": doc}, core=core)
+    comp._profile_per_process = True   # per-process invoke timing for the run profile
     # One run() over the whole duration: the composite steps itself, and the output is
     # thinned to the grid below (rows exist only at its own updates).
     start = comp.state.get("global_time", 0.0)   # the output grid's origin
     t0 = time.perf_counter()
     comp.run(req.duration)
     wall = time.perf_counter() - t0
+    profile = _profile_dict(comp.timing_summary())
     er = gather_emitter_results(comp)
     epath = ("emitter",) if ("emitter",) in er else next(iter(er), None)
     rows = er.get(epath) or []
@@ -506,7 +511,7 @@ def _run_composite(cid: str, req: SimulationRequest):
                              f"at t={_row_time(rows[gap])} after it first appears")
     results = {"time": [_row_time(r) for r in rows[first:]]}
     results.update({k: col[first:] for k, col in cols.items()})
-    return results, wall
+    return results, wall, profile
 
 
 _RUNNERS = {"tellurium": _run_sbml_tellurium, "copasi": _run_sbml_copasi}
@@ -516,20 +521,33 @@ _RUNNERS = {"tellurium": _run_sbml_tellurium, "copasi": _run_sbml_copasi}
 _DELEGATED_TRAJECTORY_ENGINES = frozenset({"pysces"})
 
 
+def _profile_dict(ts) -> dict:
+    """JSON-safe view of process-bigraph's TimingSummary from one Composite.run()."""
+    def _key(p):
+        return "/".join(str(x) for x in p) if isinstance(p, tuple) else str(p)
+    return {
+        "total": float(ts.total),
+        "process_time": float(ts.process_time),
+        "framework_time": float(ts.framework_time),
+        "fraction_in_processes": float(ts.fraction_in_processes()),
+        "per_process": {_key(p): float(s) for p, s in ts.per_process.items()},
+        "top": [[_key(p), float(s)] for p, s in ts.top(10)],
+    }
+
+
 def _run_sbml_via_fullreport(sbml: str, engine: str, req: SimulationRequest):
-    """Run SBML under a delegated engine; normalize to the `_run_sbml_tellurium` shape
-    (same time grid: n+1 points including t=0; req.parameters applied; unknown observable raises)."""
+    """Run SBML under a delegated engine (pysces) via its engine-core FullReportUTCStep;
+    normalize to the tellurium runner shape (n+1 points incl. t=0; ``req.parameters``
+    applied; unknown observable raises)."""
     import os
     import tempfile
     from .analysis.run_engines import run_fullreport
     if req.parameters:
-        # bake overrides into the SBML initial values, exactly as the tellurium runner applies them
         import roadrunner
         rr = roadrunner.RoadRunner(sbml)
         _rr_apply_parameters(rr, req.parameters)
         sbml = rr.getCurrentSBML()
-    n = max(2, int(round(req.duration / _sbml_interval(req))) + 1)   # includes t=0
-    # The pysces wrapper takes a model *file path*, not SBML text.
+    n = max(2, int(round(req.duration / _sbml_interval(req))) + 1)
     with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False, encoding="utf-8") as f:
         f.write(sbml)
         path = f.name
@@ -543,9 +561,93 @@ def _run_sbml_via_fullreport(sbml: str, engine: str, req: SimulationRequest):
     for k in (req.observables or []):
         if k not in cols:
             raise ValueError(f"observable {k!r} not in {engine} output columns {cols}")
-        i = cols.index(k)
-        results[k] = [row[i] for row in values]
+        results[k] = [row[cols.index(k)] for row in values]
     return results, rep["wall_ms"] / 1e3
+
+
+# An SBML run's direct runner is the source of truth for its columns/units/parameter
+# semantics. `_run_sbml_via_composite` wraps whichever one applies in a process-bigraph
+# Step so every run is a Composite run (and carries a timing profile) WITHOUT changing
+# results.
+def _sbml_runner(engine: str):
+    if engine in _DELEGATED_TRAJECTORY_ENGINES:
+        return lambda sbml, req: _run_sbml_via_fullreport(sbml, engine, req)
+    runner = _RUNNERS.get(engine)
+    if runner is None:
+        raise ValueError(f"unknown SBML engine {engine!r}; have {sorted(_RUNNERS)}")
+    return runner
+
+
+def _make_engine_step_cls():
+    """A process-bigraph Step that wraps an SBML engine's direct runner, so an SBML
+    run executes INSIDE a Composite (and `timing_summary()` sees it) while producing
+    byte-identical results to the direct runner. Defined lazily to keep process_bigraph
+    out of module import (the lazy-engine invariant)."""
+    from process_bigraph import Step
+
+    class _EngineTrajectoryStep(Step):
+        # The run spec travels as config (schema-friendly scalars + maps); the step
+        # rebuilds a minimal request and calls the engine's direct runner in update().
+        config_schema = {
+            "model_source": "string",
+            "engine": "string",
+            "duration": "float",
+            "interval": "maybe[float]",
+            "model_format": {"_type": "string", "_default": "sbml"},
+            "observables": "list[string]",
+            "parameters": "tree",
+        }
+
+        def inputs(self):
+            return {}
+
+        def outputs(self):
+            return {"result": "tree"}
+
+        def update(self, state):
+            c = self.config
+            req = SimulationRequest(
+                duration=float(c["duration"]),
+                interval=(None if c.get("interval") is None else float(c["interval"])),
+                observables=list(c.get("observables") or []) or None,
+                engine=c["engine"], model_format=c.get("model_format", "sbml"),
+                parameters=dict(c.get("parameters") or {}),
+            )
+            results, wall = _sbml_runner(c["engine"])(c["model_source"], req)
+            return {"result": {"results": results, "wall": float(wall)}}
+
+    return _EngineTrajectoryStep
+
+
+def _run_sbml_via_composite(sbml: str, engine: str, req: SimulationRequest):
+    """Run an SBML model INSIDE a process-bigraph Composite (wrapping the engine's
+    direct runner in a Step), so every run is a composite run carrying a timing
+    profile. Results are identical to the direct runner. Returns ``(results, wall, profile)``."""
+    from process_bigraph import Composite
+    from .core import build_core
+    core = build_core()
+    core.register_link("_EngineTrajectoryStep", _make_engine_step_cls())
+    doc = {
+        "result": {},
+        "engine": {
+            "_type": "step", "address": "local:_EngineTrajectoryStep",
+            "config": {
+                "model_source": sbml, "engine": engine,
+                "duration": float(req.duration),
+                "interval": req.interval, "model_format": req.model_format,
+                "observables": list(req.observables or []),
+                "parameters": dict(req.parameters or {}),
+            },
+            "outputs": {"result": ["result"]},
+        },
+    }
+    comp = Composite({"state": doc}, core=core)
+    comp._profile_per_process = True
+    comp.run(float(req.duration))
+    rep = comp.state.get("result") or {}
+    if "results" not in rep:   # the step did not fire / produced nothing
+        raise RuntimeError(f"{engine} produced no trajectory in the composite run")
+    return rep["results"], float(rep["wall"]), _profile_dict(comp.timing_summary())
 
 
 def _gate_engine(kind: str, engine: str) -> None:
@@ -567,15 +669,13 @@ def _gate_engine(kind: str, engine: str) -> None:
 
 
 def _run(kind: str, payload, engine: str, req: SimulationRequest):
+    """Every run is a process-bigraph Composite run, returning
+    ``(results, wall, profile)`` — a registered composite, or an SBML model run
+    through its engine's FullReportUTCStep inside a Composite."""
     if kind == "composite":
         return _run_composite(payload, req)
     _gate_engine(kind, engine)
-    if engine in _DELEGATED_TRAJECTORY_ENGINES:
-        return _run_sbml_via_fullreport(payload, engine, req)
-    runner = _RUNNERS.get(engine)
-    if runner is None:
-        raise ValueError(f"unknown SBML engine {engine!r}; have {sorted(_RUNNERS)}")
-    return runner(payload, req)
+    return _run_sbml_via_composite(payload, engine, req)
 
 
 def _run_isolated(kind: str, payload, engine: str, req: SimulationRequest,
@@ -780,7 +880,7 @@ def simulate(model: Any, request: SimulationRequest | None = None, *,
     req = request or SimulationRequest(**kwargs)
     kind, payload = _resolve_model(model, req)
     try:
-        results, wall = _run(kind, payload, req.engine, req)
+        results, wall, profile = _run(kind, payload, req.engine, req)
     except (NotImplementedError, RecursionError):   # RuntimeError subclasses that mean a code defect
         raise
     except RuntimeError as e:   # an engine failing mid-run; bad input is a ValueError, raised earlier
@@ -807,4 +907,4 @@ def simulate(model: Any, request: SimulationRequest | None = None, *,
                   "duration": req.duration, "interval": interval,
                   "observables": req.observables, "parameters": req.parameters}
     return SimulationResult(results=results, engine=req.engine, wall_s=wall,
-                            verification=report, provenance=provenance)
+                            verification=report, provenance=provenance, profile=profile)

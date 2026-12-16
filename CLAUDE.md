@@ -52,12 +52,14 @@ optional curated-card reproduction). How `model` is read:
   stepped) and everything else as **SBML/Antimony** text or a file. Antimony is converted with tellurium even
   when another engine is chosen.
 
-Engine dispatch (`_run`):
+Engine dispatch (`_run`) — **every run is a process-bigraph Composite run**, returning `(results, wall, profile)`
+where `profile` is process-bigraph's `timing_summary()` as a JSON-safe dict (`SimulationResult.profile`):
 - Composites run through `_run_composite` before any engine gate, so `engine=` is ignored for them (provenance
-  still records it).
-- SBML: `tellurium` / `copasi` have direct runners; `pysces` goes through
-  `analysis/run_engines.run_fullreport`; `_gate_engine` raises `EngineNotApplicable` / `EngineNotInstalled`
-  (naming the extra).
+  still records it); it sets `_profile_per_process` and captures the run's `timing_summary()`.
+- SBML: `_run_sbml_via_composite` wraps the engine's **direct runner** (`_RUNNERS` for tellurium/copasi,
+  `_run_sbml_via_fullreport` for `pysces`) in a `_EngineTrajectoryStep` and runs THAT inside a `Composite`, so an
+  SBML run is a composite run and carries a timing profile while producing byte-identical results to the direct
+  runner. `_gate_engine` raises `EngineNotApplicable` / `EngineNotInstalled` (naming the extra).
 - `cross_engine=` runs the second engine in a subprocess (`_engine_subproc.py`) because tellurium and COPASI
   each statically link libSBML and can segfault in one process. Keep that isolation. The child's stdout
   carries only its one JSON reply (`{results, wall}` or `{error}`): fd 1 points at stderr from the start of

@@ -28,7 +28,7 @@ def main() -> None:
 
         spec = json.load(sys.stdin)
         req = SimulationRequest(**spec["request"])
-        results, wall = _run(spec["kind"], spec["payload"], req.engine, req)
+        results, wall, _profile = _run(spec["kind"], spec["payload"], req.engine, req)
         doc = json.dumps({"results": results, "wall": wall})
     except Exception as e:  # noqa: BLE001 — every failure is reported to the parent
         traceback.print_exc()
