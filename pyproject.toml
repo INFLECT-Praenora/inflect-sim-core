@@ -68,7 +68,7 @@ serve = ["starlette", "uvicorn[standard]"]
 # [project.dependencies]). This extra is kept as a no-op alias so `simulation-core
 # [tellurium]` and the `sbml` / `all` bundles below still resolve.
 tellurium = []
-copasi    = ["viva-copasi @ git+https://github.com/vivarium-collective/viva-copasi.git@af52d11e93d321c430d422a445566088f3111d73"]
+copasi    = ["viva-copasi @ git+https://github.com/vivarium-collective/viva-copasi.git@ce1b6f49c9e6861f1a4439bf5782f00217462ca7"]
 biogears  = ["viva-biogears @ git+https://github.com/vivarium-collective/viva-biogears@62fc86f4adc87079b5fd0f7a996450210935c219"]
 surrogate = ["viva-torch @ git+https://github.com/vivarium-collective/viva-torch@bf1ebcca8bfa9f83b8d79ae0b4438a75376b59b5"]
 rust      = ["viva-rust-core @ git+https://github.com/vivarium-collective/viva-rust-core@a43f6bacc94dd10f41d26fb94a3139cb0869c508"]
