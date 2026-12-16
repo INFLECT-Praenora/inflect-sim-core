@@ -56,10 +56,13 @@ Engine dispatch (`_run`) — **every run is a process-bigraph Composite run**, r
 where `profile` is process-bigraph's `timing_summary()` as a JSON-safe dict (`SimulationResult.profile`):
 - Composites run through `_run_composite` before any engine gate, so `engine=` is ignored for them (provenance
   still records it); it sets `_profile_per_process` and captures the run's `timing_summary()`.
-- SBML: `_run_sbml_via_composite` wraps the engine's **direct runner** (`_RUNNERS` for tellurium/copasi,
-  `_run_sbml_via_fullreport` for `pysces`) in a `_EngineTrajectoryStep` and runs THAT inside a `Composite`, so an
-  SBML run is a composite run and carries a timing profile while producing byte-identical results to the direct
-  runner. `_gate_engine` raises `EngineNotApplicable` / `EngineNotInstalled` (naming the extra).
+- SBML: `_run_sbml_via_composite` runs a trajectory **Step** inside a `Composite`, so an SBML run is a composite
+  run carrying a timing profile. `tellurium` / `copasi` import their reusable step from the engine wrapper
+  (`viva_tellurium.TelluriumTrajectoryStep`, `viva_copasi.CopasiTrajectoryStep` — the runners that used to live
+  here moved upstream, `_IMPORTED_TRAJECTORY_STEPS`); `pysces` uses the engine-core FullReportUTCStep
+  (`run_engines.run_fullreport`) wrapped in a local `_EngineTrajectoryStep` (`_run_sbml_via_fullreport`). All
+  produce the same `{"results", "wall"}` result. `_gate_engine` raises `EngineNotApplicable` /
+  `EngineNotInstalled` (naming the extra).
 - `cross_engine=` runs the second engine in a subprocess (`_engine_subproc.py`) because tellurium and COPASI
   each statically link libSBML and can segfault in one process. Keep that isolation. The child's stdout
   carries only its one JSON reply (`{results, wall}` or `{error}`): fd 1 points at stderr from the start of

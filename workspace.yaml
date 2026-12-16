@@ -29,7 +29,7 @@ runtime:
 imports:
   viva-tellurium:
     source: "git+https://github.com/vivarium-collective/viva-tellurium"
-    ref: "7490aa2d6973f130553882bc06c338264a4c89bd"
+    ref: "e6b071d5f22f04e8e2a1ef6f2556c01dd7e7c26a"
     mode: reference
     description: "Tellurium / roadrunner engine — exact SBML (CVODE). The default engine, a base dependency (installed by default)."
   viva-pysces:
@@ -39,7 +39,7 @@ imports:
     description: "PySCeS engine — ODE category. Optional extra: pysces."
   viva-copasi:
     source: "git+https://github.com/vivarium-collective/viva-copasi.git"
-    ref: "aa612b6c9b4b163c9b07c76ceb901679e36a4df5"
+    ref: "af52d11e93d321c430d422a445566088f3111d73"
     mode: reference
     description: "COPASI engine (basico) — exact SBML. Optional extra: copasi."
   viva-biogears:

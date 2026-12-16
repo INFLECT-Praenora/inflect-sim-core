@@ -167,131 +167,6 @@ def _rr_apply_parameters(rr, parameters) -> None:
             raise ValueError(f"cannot set parameter {k!r}: {e}") from e
 
 
-def _run_sbml_tellurium(sbml: str, req: SimulationRequest):
-    import roadrunner
-    try:
-        rr = roadrunner.RoadRunner(sbml)
-    except RuntimeError as e:  # unreadable or invalid SBML
-        raise ValueError(f"tellurium could not load the model: {e}") from e
-    rr.getIntegrator().setValue("relative_tolerance", 1e-6)
-    rr.getIntegrator().setValue("absolute_tolerance", 1e-10)
-    rr.reset()
-    _rr_apply_parameters(rr, req.parameters)
-    obs = req.observables or []
-    for k in obs:   # an unknown id is the caller's mistake, not a failed run
-        try:
-            rr.getValue(k)
-        except RuntimeError as e:
-            raise ValueError(f"tellurium: the model has no {k!r} to report ({e})") from e
-    # Report a species as its concentration ("[S]"), as COPASI, pysces and viva-tellurium do;
-    # roadrunner's bare "S" selection is the amount, which differs whenever the compartment isn't 1.
-    species = _rr_species(rr)
-    sel = ["time"] + [f"[{k}]" if k in species else k for k in obs]
-    n = max(2, int(round(req.duration / _sbml_interval(req))) + 1)
-    t0 = time.perf_counter()
-    arr = np.array(rr.simulate(0, req.duration, n, sel))
-    wall = time.perf_counter() - t0
-    results = {"time": arr[:, 0].tolist()}
-    for i, k in enumerate(obs, start=1):
-        results[k] = arr[:, i].tolist()
-    return results, wall
-
-
-def _copasi_apply_parameters(COPASI, model, parameters) -> dict:
-    """Apply ``req.parameters`` by SBML id with the roadrunner runner's meaning, and return the
-    model's entities by SBML id. The model's initial assignments are evaluated first and then
-    frozen (as roadrunner's set-after-reset and its getCurrentSBML do), so an override changes only
-    the entity it names: a species its initial concentration, a compartment or global parameter its
-    initial value. An id an assignment rule defines can't be set (ValueError, as on roadrunner)."""
-    entities = {e.getSBMLId(): e for e in [*model.getCompartments(), *model.getModelValues(),
-                                           *model.getMetabolites()]}
-    if not parameters:
-        return entities
-    unknown = sorted(set(parameters) - set(entities))
-    if unknown:
-        raise ValueError(f"COPASI: the model has no species, compartment or parameter with id {unknown}")
-    ruled = sorted(k for k in parameters if entities[k].getStatus() == COPASI.CModelEntity.Status_ASSIGNMENT)
-    if ruled:
-        raise ValueError(f"COPASI: {ruled} is defined by an assignment rule, so it can't be set")
-    frozen = [ent for ent in entities.values() if ent.getInitialExpression()]
-    for ent in frozen:   # freeze initial assignments at the values import computed
-        ent.setInitialExpression("")
-    if frozen:   # rebuild the dependency graph, or updateInitialValues still applies the old expressions
-        model.setCompileFlag(True)
-        model.compileIfNecessary()
-    species = {k for k in parameters if isinstance(entities[k], COPASI.CMetab)}
-    # Non-species first, so a species concentration is taken in the compartment size being set.
-    for keys, setter, ref in ((set(parameters) - species, "setInitialValue", "getInitialValueReference"),
-                              (species, "setInitialConcentration", "getInitialConcentrationReference")):
-        changed = COPASI.ObjectStdVector()
-        for k in sorted(keys):
-            getattr(entities[k], setter)(float(parameters[k]))
-            changed.append(getattr(entities[k], ref)())
-        if changed.size():
-            model.updateInitialValues(changed)   # recompute what follows from them (e.g. amounts)
-    return entities
-
-
-def _copasi_constant(COPASI, ent):
-    """A fixed entity's value, which COPASI leaves out of the time series; None if it can change."""
-    fixed = COPASI.CModelEntity.Status_FIXED
-    if ent is None or ent.getStatus() != fixed:
-        return None
-    if isinstance(ent, COPASI.CMetab):
-        return ent.getInitialConcentration() if ent.getCompartment().getStatus() == fixed else None
-    return ent.getInitialValue()
-
-
-def _run_sbml_copasi(sbml: str, req: SimulationRequest):
-    import COPASI
-    dm = COPASI.CRootContainer.addDatamodel()
-    try:
-        return _copasi_run(COPASI, dm, sbml, req)
-    finally:
-        COPASI.CRootContainer.removeDatamodel(dm)
-
-
-def _copasi_run(COPASI, dm, sbml: str, req: SimulationRequest):
-    COPASI.CCopasiMessage.getAllMessageText()  # drop earlier messages so an error names only this model
-    try:
-        imported = dm.importSBMLFromString(sbml)
-    except COPASI.CCopasiException:
-        imported = False
-    if not imported:
-        raise ValueError(f"COPASI could not import the model: {COPASI.CCopasiMessage.getAllMessageText().strip()}")
-    entities = _copasi_apply_parameters(COPASI, dm.getModel(), req.parameters)
-    task = dm.getTask("Time-Course"); task.setMethodType(COPASI.CTaskEnum.Method_deterministic)
-    prob = task.getProblem()
-    n = max(2, int(round(req.duration / _sbml_interval(req))) + 1)
-    prob.setDuration(float(req.duration)); prob.setStepNumber(n - 1)
-    prob.setTimeSeriesRequested(True); prob.setOutputStartTime(0.0); prob.setAutomaticStepSize(False)
-    task.setScheduled(True); m = task.getMethod()
-    for pn, v in (("Relative Tolerance", 1e-6), ("Absolute Tolerance", 1e-10), ("Max Internal Steps", 1000000)):
-        p = m.getParameter(pn);  p.setValue(float(v)) if p else None
-    task.initializeRaw(COPASI.CCopasiTask.OUTPUT_UI)
-    COPASI.CCopasiMessage.getAllMessageText()
-    t0 = time.perf_counter(); ok = task.processRaw(True); wall = time.perf_counter() - t0
-    if not ok:   # COPASI keeps the time series up to the failure; don't pass it off as a run
-        raise RuntimeError(f"COPASI time course failed: {COPASI.CCopasiMessage.getAllMessageText().strip()}")
-    ts = task.getTimeSeries()
-    # Look observables up by SBML id first: a column's title is the entity's display name,
-    # which differs from its id in many BioModels (e.g. species S1 named "Glucose").
-    by_id = {ts.getSBMLId(i, dm): i for i in range(1, ts.getNumVariables())}
-    col = {ts.getTitle(i): i for i in range(ts.getNumVariables())}
-    steps = ts.getRecordedSteps()
-    results = {"time": [ts.getData(s, col.get("Time", 0)) for s in range(steps)]}
-    for k in (req.observables or []):
-        c = next((x for x in (by_id.get(k), col.get(k), col.get("Values[%s]" % k)) if x is not None), None)
-        # getConcentrationData: a species' concentration (getData is its particle number); any
-        # other entity's value, same as getData.
-        if c is not None:
-            results[k] = [ts.getConcentrationData(s, c) for s in range(steps)]
-        else:   # not in the series: a fixed entity is constant; anything else (e.g. a flux) is None
-            v = _copasi_constant(COPASI, entities.get(k))
-            results[k] = [v] * steps if v is not None else None
-    return results, wall
-
-
 # Generator parameters that set a composite's per-update step, by ecosystem convention:
 # the workspace composites declare ``interval_s``; the curated inflect-models-db
 # composites declare ``interval``. In a coupled composite it is also the coupling step.
@@ -514,10 +389,14 @@ def _run_composite(cid: str, req: SimulationRequest):
     return results, wall, profile
 
 
-_RUNNERS = {"tellurium": _run_sbml_tellurium, "copasi": _run_sbml_copasi}
-
-# Exact-ODE engines reached through the engine-core FullReportUTCStep contract
-# (viva_simulation_core.analysis.run_engines). tellurium/copasi keep their direct runners.
+# SBML engines run inside a Composite via a trajectory Step. tellurium and copasi
+# import their reusable `<Engine>TrajectoryStep` from the engine wrapper package (the
+# runners that used to live here moved upstream); pysces uses the engine-core
+# FullReportUTCStep contract (run_engines.run_fullreport), wrapped in a local Step.
+_IMPORTED_TRAJECTORY_STEPS = {
+    "tellurium": ("viva_tellurium", "TelluriumTrajectoryStep"),
+    "copasi": ("viva_copasi", "CopasiTrajectoryStep"),
+}
 _DELEGATED_TRAJECTORY_ENGINES = frozenset({"pysces"})
 
 
@@ -570,12 +449,11 @@ def _run_sbml_via_fullreport(sbml: str, engine: str, req: SimulationRequest):
 # Step so every run is a Composite run (and carries a timing profile) WITHOUT changing
 # results.
 def _sbml_runner(engine: str):
+    """The direct runner for a delegated engine (pysces), for the local wrapper Step.
+    tellurium/copasi run their imported trajectory Step instead (_run_sbml_via_composite)."""
     if engine in _DELEGATED_TRAJECTORY_ENGINES:
         return lambda sbml, req: _run_sbml_via_fullreport(sbml, engine, req)
-    runner = _RUNNERS.get(engine)
-    if runner is None:
-        raise ValueError(f"unknown SBML engine {engine!r}; have {sorted(_RUNNERS)}")
-    return runner
+    raise ValueError(f"engine {engine!r} has no local delegated runner")
 
 
 def _make_engine_step_cls():
@@ -620,27 +498,37 @@ def _make_engine_step_cls():
 
 
 def _run_sbml_via_composite(sbml: str, engine: str, req: SimulationRequest):
-    """Run an SBML model INSIDE a process-bigraph Composite (wrapping the engine's
-    direct runner in a Step), so every run is a composite run carrying a timing
-    profile. Results are identical to the direct runner. Returns ``(results, wall, profile)``."""
+    """Run an SBML model INSIDE a process-bigraph Composite, so every run is a
+    composite run carrying a timing profile. tellurium/copasi run their imported
+    `<Engine>TrajectoryStep` (from the engine wrapper); pysces runs the engine-core
+    FullReportUTCStep wrapped in a local Step. All produce the same ``{"results": ...,
+    "wall": ...}`` result. Returns ``(results, wall, profile)``."""
     from process_bigraph import Composite
     from .core import build_core
     core = build_core()
-    core.register_link("_EngineTrajectoryStep", _make_engine_step_cls())
-    doc = {
-        "result": {},
-        "engine": {
-            "_type": "step", "address": "local:_EngineTrajectoryStep",
-            "config": {
-                "model_source": sbml, "engine": engine,
-                "duration": float(req.duration),
-                "interval": req.interval, "model_format": req.model_format,
-                "observables": list(req.observables or []),
-                "parameters": dict(req.parameters or {}),
-            },
-            "outputs": {"result": ["result"]},
-        },
-    }
+    if engine in _IMPORTED_TRAJECTORY_STEPS:
+        import importlib
+        mod, cls = _IMPORTED_TRAJECTORY_STEPS[engine]
+        core.register_link(cls, getattr(importlib.import_module(mod), cls))
+        n = max(2, int(round(req.duration / _sbml_interval(req))) + 1)   # incl. t=0
+        address = f"local:{cls}"
+        config = {
+            "model_source": sbml, "duration": float(req.duration), "n_points": n,
+            "observables": list(req.observables or []),
+            "parameters": dict(req.parameters or {}),
+        }
+    else:   # pysces (and any other delegated engine): wrap the fullreport runner locally
+        core.register_link("_EngineTrajectoryStep", _make_engine_step_cls())
+        address = "local:_EngineTrajectoryStep"
+        config = {
+            "model_source": sbml, "engine": engine, "duration": float(req.duration),
+            "interval": req.interval, "model_format": req.model_format,
+            "observables": list(req.observables or []),
+            "parameters": dict(req.parameters or {}),
+        }
+    doc = {"result": {},
+           "engine": {"_type": "step", "address": address, "config": config,
+                      "outputs": {"result": ["result"]}}}
     comp = Composite({"state": doc}, core=core)
     comp._profile_per_process = True
     comp.run(float(req.duration))

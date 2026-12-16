@@ -17,7 +17,7 @@ overrides = [
     { name = "libroadrunner", specifier = ">=2.12.0" },
     { name = "viva-basic-processes", git = "https://github.com/vivarium-collective/viva-basic-processes.git?rev=6df549394fbbc1a513acf0b2fbcde731ec6024d2" },
     { name = "viva-superpowers", extras = ["evaluator"], git = "https://github.com/vivarium-collective/viva-superpowers.git?rev=18caf52de58197094acb6a031da13cd4b30cf698" },
-    { name = "viva-tellurium", git = "https://github.com/vivarium-collective/viva-tellurium?rev=7490aa2d6973f130553882bc06c338264a4c89bd" },
+    { name = "viva-tellurium", git = "https://github.com/vivarium-collective/viva-tellurium?rev=e6b071d5f22f04e8e2a1ef6f2556c01dd7e7c26a" },
     { name = "viva-workspace", git = "https://github.com/vivarium-collective/viva-workspace.git?rev=4331ef7cb9078eb675a05621abb815e01262cba9" },
     { name = "vivarium-workbench", git = "https://github.com/vivarium-collective/vivarium-workbench.git?rev=ed425ee7e2a12178f668e0ed6300c0bfebff264a" },
 ]
@@ -2477,13 +2477,13 @@ requires-dist = [
     { name = "typer" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'serve'" },
     { name = "viva-biogears", marker = "extra == 'biogears'", git = "https://github.com/vivarium-collective/viva-biogears?rev=62fc86f4adc87079b5fd0f7a996450210935c219" },
-    { name = "viva-copasi", marker = "extra == 'copasi'", git = "https://github.com/vivarium-collective/viva-copasi.git?rev=aa612b6c9b4b163c9b07c76ceb901679e36a4df5" },
+    { name = "viva-copasi", marker = "extra == 'copasi'", git = "https://github.com/vivarium-collective/viva-copasi.git?rev=af52d11e93d321c430d422a445566088f3111d73" },
     { name = "viva-emitters", extras = ["xarray"], specifier = ">=0.4.8" },
     { name = "viva-impulse", marker = "extra == 'impulse'", git = "https://github.com/vivarium-collective/viva-impulse?rev=dfc6c86d85d7aba746b256ad4296ef3f0005b972" },
     { name = "viva-julia-diffeqs", marker = "extra == 'julia'", git = "https://github.com/vivarium-collective/viva-julia-diffeqs?rev=1d016ce705fc4a76760904eeac3096f1d5da273e" },
     { name = "viva-pysces", marker = "extra == 'pysces'", git = "https://github.com/vivarium-collective/viva-pysces?rev=1080301577da58b859d738cff088f02248e37e67" },
     { name = "viva-rust-core", marker = "extra == 'rust'", git = "https://github.com/vivarium-collective/viva-rust-core?rev=a43f6bacc94dd10f41d26fb94a3139cb0869c508" },
-    { name = "viva-tellurium", git = "https://github.com/vivarium-collective/viva-tellurium?rev=7490aa2d6973f130553882bc06c338264a4c89bd" },
+    { name = "viva-tellurium", git = "https://github.com/vivarium-collective/viva-tellurium?rev=e6b071d5f22f04e8e2a1ef6f2556c01dd7e7c26a" },
     { name = "viva-torch", marker = "extra == 'surrogate'", git = "https://github.com/vivarium-collective/viva-torch?rev=bf1ebcca8bfa9f83b8d79ae0b4438a75376b59b5" },
     { name = "vivarium-workbench", git = "https://github.com/vivarium-collective/vivarium-workbench.git?rev=ed425ee7e2a12178f668e0ed6300c0bfebff264a" },
 ]
@@ -2832,7 +2832,7 @@ source = { git = "https://github.com/vivarium-collective/viva-marketplace.git?re
 [[package]]
 name = "viva-copasi"
 version = "0.2.2"
-source = { git = "https://github.com/vivarium-collective/viva-copasi.git?rev=aa612b6c9b4b163c9b07c76ceb901679e36a4df5#aa612b6c9b4b163c9b07c76ceb901679e36a4df5" }
+source = { git = "https://github.com/vivarium-collective/viva-copasi.git?rev=af52d11e93d321c430d422a445566088f3111d73#af52d11e93d321c430d422a445566088f3111d73" }
 dependencies = [
     { name = "bigraph-schema" },
     { name = "copasi-basico" },
@@ -2985,7 +2985,7 @@ evaluator = [
 [[package]]
 name = "viva-tellurium"
 version = "0.2.4"
-source = { git = "https://github.com/vivarium-collective/viva-tellurium?rev=7490aa2d6973f130553882bc06c338264a4c89bd#7490aa2d6973f130553882bc06c338264a4c89bd" }
+source = { git = "https://github.com/vivarium-collective/viva-tellurium?rev=e6b071d5f22f04e8e2a1ef6f2556c01dd7e7c26a#e6b071d5f22f04e8e2a1ef6f2556c01dd7e7c26a" }
 dependencies = [
     { name = "bigraph-schema" },
     { name = "engine-core" },
