@@ -106,10 +106,12 @@ def _run_member(member: EnsembleMember, req: EnsembleRequest) -> dict:
         row = {"results": {k: list(map(float, vals)) for k, vals in out.results.items()},
                "wall_s": float(out.wall_s),
                "verification": v.as_dict() if hasattr(v, "as_dict") else dict(v),
+               "profile": getattr(out, "profile", None),   # process-bigraph timing of this member's composite run
                "error": None}
     except Exception as e:  # a failing member must never abort the ensemble
         return {"results": None, "wall_s": time.perf_counter() - t0,
                 "verification": {"ran": False, "finite": False, "admissible": None},
+                "profile": None,
                 "error": f"{type(e).__name__}: {e}"}
     return row
 
@@ -234,6 +236,7 @@ def simulate_ensemble(members: list, request: EnsembleRequest | None = None, *,
                 "finite": bool(ds["finite"].values[i]),
                 "admissible": bool(ds["admissible"].values[i]),
                 "wall_s": r["wall_s"], "error": r["error"],
+                "profile": r.get("profile"),   # process-bigraph timing of the member's composite run
                 "metadata": dict(ms[i].metadata)} for i, r in enumerate(rows)]
     return EnsembleResult(
         out_uri=out_uri, n_members=len(ms), observables=obs,
