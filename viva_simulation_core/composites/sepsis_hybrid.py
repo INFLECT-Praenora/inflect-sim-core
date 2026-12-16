@@ -45,7 +45,7 @@ EVENTS_SPEC_PATH = SEPSIS_SOURCES / 'sepsis_events.json'
 
 def _lifted_spec(kind: str) -> dict:
     """The extracted spec for the one lifted event of the given viva-impulse kind."""
-    lifted = json.loads(EVENTS_SPEC_PATH.read_text())["lifted"]
+    lifted = json.loads(EVENTS_SPEC_PATH.read_text(encoding="utf-8"))["lifted"]
     return next(s for s in lifted if s["kind"] == kind)
 
 
