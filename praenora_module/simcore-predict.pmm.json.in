@@ -31,14 +31,15 @@
       "model_root": { "type": "string", "default": "." },
       "time_scale": { "type": "number", "exclusiveMinimum": 0, "default": 1.0 },
       "output_dir": {
-        "type": "string",
+        "type": ["string", "null"],
         "minLength": 1,
-        "description": "keep the ensemble as <output_dir>/<series>-issued-<time>.zarr.zip and reference it in x-ensemble"
+        "default": "simcore-forecast-out",
+        "description": "keep the ensemble as <output_dir>/<series>-issued-<time>.zarr.zip and reference it in x-ensemble; null keeps no store (needs rows: all)"
       },
       "rows": {
-        "enum": ["all", "none"],
-        "default": "all",
-        "description": "JSON rows per member, variable and time, or none (needs output_dir)"
+        "enum": ["none", "all"],
+        "default": "none",
+        "description": "none: the store is the hand-off; all: also JSON rows per member, variable and time"
       }
     },
     "additionalProperties": false

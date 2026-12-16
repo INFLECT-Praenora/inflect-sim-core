@@ -12,10 +12,11 @@ Message layout (PROVISIONAL, pending the team's contract):
        value, draw (the member's position), x-candidate (its id)}. Members whose run failed sim-core's
        checks give no rows; every member, failed or not, is listed in the top-level x-members with
        its flags, error and x- fields, so UQ can see what was left out.
-       With the parameter output_dir, the whole ensemble is also kept as a zarr zip store
-       (<output_dir>/<series>-issued-<time>.zarr.zip, byte-identical for identical runs) and the
-       message carries x-ensemble {href, sha256, format "zarr-zip", variables, time_scale, members}:
-       the proposed hand-off to UQ. rows: "none" then leaves the JSON rows out.
+       By default the forecasts go to UQ by reference: the whole ensemble is kept as a zarr zip store
+       (<output_dir>/<series>-issued-<time>.zarr.zip, output_dir "simcore-forecast-out" by default,
+       byte-identical for identical runs) and the message carries x-ensemble {href, sha256, format
+       "zarr-zip", variables, time_scale, members}, with no rows (rows: "none"). rows: "all" adds the
+       rows; output_dir: null (with rows: "all") keeps no store.
 """
 
 import base64
@@ -30,7 +31,7 @@ from urllib.parse import unquote, unquote_to_bytes, urlparse
 
 PREDICTION_KIND = "state"
 DEFAULTS = {"horizon": 10.0, "output_interval": 1.0, "engine": "tellurium", "variables": None,
-            "model_root": ".", "time_scale": 1.0, "output_dir": None, "rows": "all"}
+            "model_root": ".", "time_scale": 1.0, "output_dir": "simcore-forecast-out", "rows": "none"}
 ROWS = ("all", "none")
 # Relative tolerance when matching the simulator's time grid to the requested output times.
 _TIME_TOL = 1e-9
@@ -58,11 +59,11 @@ def parameters(raw):
     if not isinstance(p["model_root"], str):
         raise PredictError("model_root must be a string")
     if p["output_dir"] is not None and not (isinstance(p["output_dir"], str) and p["output_dir"]):
-        raise PredictError("output_dir must be a non-empty string")
+        raise PredictError("output_dir must be a non-empty string, or null to keep no store")
     if p["rows"] not in ROWS:
         raise PredictError("rows must be one of %s" % ", ".join(ROWS))
     if p["rows"] == "none" and p["output_dir"] is None:
-        raise PredictError("rows: none needs output_dir, or the step would return no forecasts")
+        raise PredictError("output_dir: null needs rows: all, or the step would return no forecasts")
     v = p["variables"]
     if v is not None and not (isinstance(v, dict) and v and
                               all(isinstance(a, str) and isinstance(b, str) for a, b in v.items())):

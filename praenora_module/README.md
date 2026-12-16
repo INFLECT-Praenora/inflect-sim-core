@@ -7,11 +7,10 @@ runtime's forecast workflow (`pmp.continuous-forecast`: propose → curate → p
    data (`observations`, a `pmp.observation-batch`);
 2. checks each model file against its sha256 and runs every model with inflect-sim-core
    (`simulate_ensemble`, in one process) from t = 0 to the window's end plus the horizon;
-3. returns the forecasts (`predictions`, a `pmp.prediction-set`) from the window's end onward.
-   These are the raw input for uncertainty quantification.
-4. optionally (`output_dir`) keeps the whole ensemble as a zarr zip store and puts a reference to
-   it in the message (`x-ensemble`: `href` + `sha256`). This is the proposed hand-off to UQ for
-   large ensembles; the JSON rows can then be switched off (`rows: none`).
+3. keeps the whole ensemble as a zarr zip store (by default in `simcore-forecast-out/`) and
+   returns a `pmp.prediction-set` whose `x-ensemble` field references it (`href` + `sha256`).
+   That store is the raw input for uncertainty quantification. With `rows: "all"` the message
+   also carries the forecasts as JSON rows, from the window's end onward.
 
 It's a thin wrapper: everything that simulates is in the library. The runtime can't load a Python
 library as a workflow step; it loads modules, i.e. a manifest plus a class it calls.
@@ -42,8 +41,8 @@ library as a workflow step; it loads modules, i.e. a manifest plus a class it ca
 | `variables` | identity | `{variable_id: model species id}`. By default each observed `variable_id` is taken as a species id |
 | `model_root` | `"."` | Directory that relative model `href`s are resolved against. Also accepted: absolute paths, `file://` URIs, and `data:` URIs carrying the model inside the message (base64 or percent-encoded). Other URL schemes are refused |
 | `time_scale` | 1 | Model time units per data time unit |
-| `output_dir` | none | Keep the ensemble as `<output_dir>/<series>-issued-<time>.zarr.zip` and reference it in `x-ensemble`. A relative path is relative to the process's working directory, and so is the `href` in the message |
-| `rows` | `"all"` | `"all"`: one JSON row per member, variable and time. `"none"`: no rows, only the store's reference (needs `output_dir`) |
+| `output_dir` | `"simcore-forecast-out"` | Keep the ensemble as `<output_dir>/<series>-issued-<time>.zarr.zip` and reference it in `x-ensemble`. A relative path is relative to the process's working directory (where the runtime was started), and so is the `href` in the message. `null` keeps no store (needs `rows: "all"`) |
+| `rows` | `"none"` | `"none"`: no JSON rows; the store is the hand-off to UQ. `"all"`: also one JSON row per member, variable and time |
 
 ## Message layout (provisional)
 
@@ -54,7 +53,7 @@ library as a workflow step; it loads modules, i.e. a manifest plus a class it ca
 
 **Output: `predictions`**
 - `issued_at`: the window's end. `time_unit`: the observations'.
-- `predictions[]`: one row per used member, variable and output time:
+- `predictions[]` (empty unless `rows: "all"`): one row per used member, variable and output time:
   `{series_id, variable_id, time, prediction_kind: "state", value, draw, x-candidate}`.
   `draw` is the member's position in `candidates`.
 - `x-members[]`: every member, used or not, with `draw`, `id`, `ran`, `finite`, `admissible`,
@@ -62,12 +61,12 @@ library as a workflow step; it loads modules, i.e. a manifest plus a class it ca
   sim-core's checks (a solver failure, non-finite or inadmissible values) gives no rows, but is
   listed here, so UQ can see what was left out.
 - `x-engine`.
-- `x-ensemble` (with `output_dir`): `{href, sha256, format: "zarr-zip", variables, time_scale,
+- `x-ensemble` (unless `output_dir` is null): `{href, sha256, format: "zarr-zip", variables, time_scale,
   members}`. `variables` maps each `variable_id` to the species name used in the store.
 
 There are no quantiles: computing those is UQ's job.
 
-## The kept ensemble store (`output_dir`)
+## The ensemble store (the hand-off to UQ)
 
 - **What it holds:** sim-core's ensemble dataset: one variable per species, dimensions
   (`member`, `time`), for every member, failed ones as NaN. It covers the whole run, from model
@@ -109,7 +108,8 @@ uv run pytest praenora_module/tests -m "slow or not slow"
 
 `vectors.json` is the input to the runtime's contract checks (`praenora modules check`). It holds
 one case: one R1 member, forecast to t = 20, 21, 22, with the expected prediction set and a
-tolerance (relative 1e-6, absolute 1e-9). The checks run the case through the built module, check
+tolerance (relative 1e-6, absolute 1e-9). The case sets `rows: "all"` and `output_dir: null`, so it
+writes no files into the checker's working directory and its expected output shows the values. The checks run the case through the built module, check
 the result against `pmp.prediction-set`, compare it with the expected output, and run it again on a
 fresh instance to check that it's byte-identical.
 
@@ -145,10 +145,11 @@ The exact path depends on the helper's output directory (by default `<binary dir
 
 - [x] Test vectors (`vectors.json`, wired in with `TEST_VECTORS`).
 - [ ] Agree the message layout (the contract); regenerate the vectors if it changes.
-- [x] Zarr hand-off: `output_dir` keeps the ensemble as a repeatable zarr zip store,
-      referenced in `x-ensemble` (`href` + `sha256`); `rows: none` leaves the JSON rows out.
+- [x] Zarr hand-off, the default: the ensemble is kept as a repeatable zarr zip store in
+      `simcore-forecast-out/`, referenced in `x-ensemble` (`href` + `sha256`), with no JSON rows
+      unless `rows: "all"`.
 - [ ] Agree the hand-off with TJ and the UQ owner:
-  - zarr by reference as the main output (and `rows: none` as the default);
+  - zarr by reference as the default output (as implemented);
   - where the stores live, and for how long;
   - whether `x-ensemble` stays an `x-` field or becomes a message type in the runtime's catalog.
 - [ ] sim-core: an option to leave out `created_at`, and to keep numeric member metadata (e.g.

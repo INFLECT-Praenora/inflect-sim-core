@@ -39,13 +39,13 @@ def subset(candidates, ids):
 def test_parameters_defaults_and_checks():
     p = core.parameters(None)
     assert p["horizon"] == 10.0 and p["engine"] == "tellurium" and p["variables"] is None
-    assert p["output_dir"] is None and p["rows"] == "all"
+    assert p["output_dir"] == "simcore-forecast-out" and p["rows"] == "none"  # zarr by reference
     for bad in ({"horizon": 0}, {"output_interval": -1}, {"time_scale": True}, {"engine": ""},
                 {"variables": {}}, {"variables": {"A": 1}}, {"nope": 1}, {"output_dir": ""},
-                {"rows": "some"}, {"rows": "none"}):  # rows none without output_dir: no forecasts
+                {"rows": "some"}, {"output_dir": None}):  # no store and no rows: no forecasts
         with pytest.raises(core.PredictError):
             core.parameters(bad)
-    assert core.parameters({"rows": "none", "output_dir": "out"})["rows"] == "none"
+    assert core.parameters({"rows": "all", "output_dir": None})["output_dir"] is None
 
 
 def test_store_names():
@@ -128,7 +128,8 @@ def test_r1_forecast_rows():
     root, candidates, observations = load("r1")
     ids = [c["id"] for c in candidates["candidates"][:3]]
     data = core.predict(subset(candidates, set(ids)), observations,
-                        {"horizon": 10.0, "output_interval": 0.5, "model_root": root})
+                        {"horizon": 10.0, "output_interval": 0.5, "model_root": root,
+                         "rows": "all", "output_dir": None})
     assert data["issued_at"] == 20.0 and data["time_unit"] == "min"
     assert [m["id"] for m in data["x-members"]] == ids and all(m["used"] for m in data["x-members"])
     times = sorted({r["time"] for r in data["predictions"]})
@@ -148,7 +149,8 @@ def test_failed_member_is_listed_not_predicted():
     root, candidates, observations = load("r3")
     failing, good = "r3-r3_b-02", "r3-r3_a-00"  # r3_b-02 fails at t ~ 21.6 (see the README)
     data = core.predict(subset(candidates, {failing, good}), observations,
-                        {"horizon": 20.0, "output_interval": 1.0, "model_root": root})
+                        {"horizon": 20.0, "output_interval": 1.0, "model_root": root,
+                         "rows": "all", "output_dir": None})
     by_id = {m["id"]: m for m in data["x-members"]}
     assert by_id[good]["used"] and not by_id[failing]["used"]
     assert by_id[failing]["error"]
@@ -165,7 +167,7 @@ def test_kept_store_is_referenced_repeatable_and_readable(tmp_path):
 
     root, candidates, observations = load("r3")
     ids = {"r3-r3_a-00", "r3-r3_a-01", "r3-r3_b-02"}  # r3_b-02 fails at t ~ 21.6 (see the README)
-    params = {"horizon": 4.0, "output_interval": 1.0, "model_root": root}
+    params = {"horizon": 4.0, "output_interval": 1.0, "model_root": root, "rows": "all"}
     first = core.predict(subset(candidates, ids), observations,
                          dict(params, output_dir=str(tmp_path / "a")))
     second = core.predict(subset(candidates, ids), observations,
@@ -192,11 +194,14 @@ def test_kept_store_is_referenced_repeatable_and_readable(tmp_path):
 
 
 @pytest.mark.slow
-def test_rows_none_leaves_only_the_reference(tmp_path):
+def test_defaults_hand_off_by_reference(tmp_path, monkeypatch):
+    """With the defaults (rows: none, output_dir: simcore-forecast-out) the message carries only the
+    store's reference, and the store lands in simcore-forecast-out under the working directory."""
     root, candidates, observations = load("r1")
     one = subset(candidates, {candidates["candidates"][0]["id"]})
-    data = core.predict(one, observations, {"horizon": 2.0, "model_root": root, "rows": "none",
-                                            "output_dir": str(tmp_path)})
+    monkeypatch.chdir(tmp_path)
+    data = core.predict(one, observations, {"horizon": 2.0, "model_root": os.path.abspath(root)})
+    assert data["x-ensemble"]["href"] == os.path.join("simcore-forecast-out", "r1-issued-20.zarr.zip")
     assert data["predictions"] == [] and os.path.isfile(data["x-ensemble"]["href"])
     assert [m["used"] for m in data["x-members"]] == [True]
 
@@ -209,7 +214,8 @@ def test_module_class_through_the_sdk_test_kit():
     root, candidates, observations = load("r1")
     one = subset(candidates, {candidates["candidates"][0]["id"]})
     driver = testing.ModuleDriver(Predict, {"horizon": 2.0, "output_interval": 1.0,
-                                            "model_root": root},
+                                            "model_root": root, "rows": "all",
+                                            "output_dir": None},
                                   step="predict", capability={"id": "pmp.predict", "version": "0.1.0"},
                                   time={"unit": "min", "start": 0.0, "period": 20.0})
     driver.create()

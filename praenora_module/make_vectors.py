@@ -23,7 +23,9 @@ sys.path.insert(0, HERE)
 from simcore_predict import core  # noqa: E402
 
 PLACEHOLDER = os.path.join(HERE, "examples", "ensgen-placeholder", "r1")
-PARAMETERS = {"horizon": 2.0, "output_interval": 1.0}
+# Rows and no store: the checks run in a working directory the module cannot know, so the case must
+# not write files there, and rows make the expected output show the forecast values themselves.
+PARAMETERS = {"horizon": 2.0, "output_interval": 1.0, "output_dir": None, "rows": "all"}
 TOLERANCE = {"relative": 1e-6, "absolute": 1e-9}
 
 

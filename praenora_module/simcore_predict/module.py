@@ -13,10 +13,12 @@ Parameters (defaults in brackets):
   variables [identity]  {variable_id: model species id}; default: each observed variable_id is a species id
   model_root ["."]      directory that relative model hrefs are resolved against
   time_scale [1]        model time units per data time unit
-  output_dir [none]     keep the whole ensemble as a zarr zip store in this directory and put its
-                        reference (x-ensemble: href, sha256, ...) in the message
-  rows ["all"]          "all": one JSON row per member, variable and time; "none": no rows (needs
-                        output_dir; for large ensembles, where the store is the hand-off)
+  output_dir ["simcore-forecast-out"]
+                        keep the whole ensemble as a zarr zip store in this directory (relative to
+                        the working directory) and put its reference (x-ensemble: href, sha256, ...)
+                        in the message; null keeps no store (needs rows: "all")
+  rows ["none"]         "none": no JSON rows, the store is the hand-off to UQ; "all": also one JSON
+                        row per member, variable and time
 """
 
 from praenora import sdk
