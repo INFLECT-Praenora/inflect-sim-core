@@ -2477,7 +2477,7 @@ requires-dist = [
     { name = "typer" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'serve'" },
     { name = "viva-biogears", marker = "extra == 'biogears'", git = "https://github.com/vivarium-collective/viva-biogears?rev=62fc86f4adc87079b5fd0f7a996450210935c219" },
-    { name = "viva-copasi", marker = "extra == 'copasi'", git = "https://github.com/vivarium-collective/viva-copasi.git?rev=af52d11e93d321c430d422a445566088f3111d73" },
+    { name = "viva-copasi", marker = "extra == 'copasi'", git = "https://github.com/vivarium-collective/viva-copasi.git?rev=ce1b6f49c9e6861f1a4439bf5782f00217462ca7" },
     { name = "viva-emitters", extras = ["xarray"], specifier = ">=0.4.8" },
     { name = "viva-impulse", marker = "extra == 'impulse'", git = "https://github.com/vivarium-collective/viva-impulse?rev=dfc6c86d85d7aba746b256ad4296ef3f0005b972" },
     { name = "viva-julia-diffeqs", marker = "extra == 'julia'", git = "https://github.com/vivarium-collective/viva-julia-diffeqs?rev=1d016ce705fc4a76760904eeac3096f1d5da273e" },
@@ -2832,7 +2832,7 @@ source = { git = "https://github.com/vivarium-collective/viva-marketplace.git?re
 [[package]]
 name = "viva-copasi"
 version = "0.2.2"
-source = { git = "https://github.com/vivarium-collective/viva-copasi.git?rev=af52d11e93d321c430d422a445566088f3111d73#af52d11e93d321c430d422a445566088f3111d73" }
+source = { git = "https://github.com/vivarium-collective/viva-copasi.git?rev=ce1b6f49c9e6861f1a4439bf5782f00217462ca7#ce1b6f49c9e6861f1a4439bf5782f00217462ca7" }
 dependencies = [
     { name = "bigraph-schema" },
     { name = "copasi-basico" },

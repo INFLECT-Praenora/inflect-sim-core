@@ -154,7 +154,8 @@ def main() -> None:
 
     # Where the engine time goes: both compile-bound; the ODE solve is ~free. COPASI's
     # SBML importer is ~4x slower than roadrunner's compile -> that is the gap above.
-    # A same-model sweep could reuse the built model (vivarium-collective/viva-copasi#43).
+    # A same-model sweep now reuses the imported model instead of re-importing per run
+    # (landed in vivarium-collective/viva-copasi#44, pinned here); measured below.
     import COPASI, roadrunner
     sbml = te.antimonyToSBML(M)
     roadrunner.RoadRunner(sbml)  # warm
@@ -170,6 +171,24 @@ def main() -> None:
     COPASI.CRootContainer.removeDatamodel(dm)
     print("  where it goes (warm): Tellurium build %.3f + solve %.3f ms | COPASI build %.3f + solve %.3f ms"
           % (te_build*1e3, te_solve*1e3, co_build*1e3, co_solve*1e3))
+
+    # The importer cost is now amortizable: viva-copasi reuses the imported model for a
+    # same-model parameter sweep (viva-copasi#44). Measure it on one model swept over k0.
+    from viva_copasi import run_trajectory
+    from viva_copasi.processes import clear_model_cache
+    ks = [round(0.1 + 0.02 * i, 3) for i in range(20)]
+    clear_model_cache()
+    t = time.perf_counter()
+    for v in ks:
+        run_trajectory(sbml, duration=20.0, n_points=21, observables=["S1"], parameters={"k0": v})
+    co_reuse = time.perf_counter() - t
+    clear_model_cache()
+    t = time.perf_counter()
+    for v in ks:
+        run_trajectory(sbml, duration=20.0, n_points=21, observables=["S1"], parameters={"k0": v}, reuse=False)
+    co_fresh = time.perf_counter() - t
+    print("  same-model sweep (20x k0): reuse %.1f ms vs fresh-import %.1f ms -> %.1fx (viva-copasi#44)"
+          % (co_reuse*1e3, co_fresh*1e3, co_fresh / co_reuse))
 
 
 if __name__ == "__main__":

@@ -39,7 +39,7 @@ imports:
     description: "PySCeS engine — ODE category. Optional extra: pysces."
   viva-copasi:
     source: "git+https://github.com/vivarium-collective/viva-copasi.git"
-    ref: "af52d11e93d321c430d422a445566088f3111d73"
+    ref: "ce1b6f49c9e6861f1a4439bf5782f00217462ca7"
     mode: reference
     description: "COPASI engine (basico) — exact SBML. Optional extra: copasi."
   viva-biogears:
