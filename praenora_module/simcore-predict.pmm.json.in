@@ -1,0 +1,42 @@
+{
+  "kind": "module-manifest",
+  "format_version": "@PRAENORA_MODULE_MANIFEST_FORMAT_VERSION@",
+  "module": {
+    "name": "@PRAENORA_MODULE_NAME@",
+    "version": "@PRAENORA_MODULE_VERSION@",
+    "summary": "Forecasts from an ensemble of candidate models with inflect-sim-core (predict step).",
+    "authors": ["INFLECT-Praenora"],
+    "repository": "https://github.com/INFLECT-Praenora/inflect-sim-core"
+  },
+  "abi": { "major": @PRAENORA_ABI_MAJOR@, "minor": @PRAENORA_ABI_MINOR@ },
+  "pmp_version": "@PRAENORA_PMP_VERSION@",
+  "sdk_version": "@PRAENORA_SDK_VERSION@",
+  "library": { "path": "@PRAENORA_MODULE_LIBRARY_FILE@" },
+  "platform": { "os": "@PRAENORA_MODULE_OS@", "arch": "@PRAENORA_MODULE_ARCH@" },
+  "capabilities": @PRAENORA_MODULE_CAPABILITIES_JSON@,
+  "requires": @PRAENORA_MODULE_REQUIRES_JSON@,
+  "parameters_schema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "properties": {
+      "horizon": { "type": "number", "exclusiveMinimum": 0, "default": 10.0 },
+      "output_interval": { "type": "number", "exclusiveMinimum": 0, "default": 1.0 },
+      "engine": { "type": "string", "minLength": 1, "default": "tellurium" },
+      "variables": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": { "type": "string", "minLength": 1 },
+        "description": "variable_id -> model species id; default: each observed variable_id is a species id"
+      },
+      "time_scale": { "type": "number", "exclusiveMinimum": 0, "default": 1.0 }
+    },
+    "additionalProperties": false
+  },
+  "features": {
+    "concurrency": "instance",
+    "cancellation": false,
+    "diagnostics": true,
+    "self_test": false
+  },
+  "tests": { "vectors": "@PRAENORA_MODULE_TEST_VECTORS@" }
+}

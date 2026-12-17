@@ -1,0 +1,41 @@
+// EnsGen 0.0.1 model export
+model ensgen_model
+
+  // Compartments
+  compartment cell = 1
+
+  // Species: concentrations. @species <entity> <observed|hidden> <initial-value bounds>
+  species A_cell in cell = 10.0  // @species A observed 0.01 10000
+  species B_cell in cell = 0.0  // @species B observed 0.01 10000
+  species C_cell in cell = 0.0  // @species C observed 0.01 10000
+  species H2_cell in cell = 0.325671165898669  // @species H2 hidden 0.01 10000
+  species H1_cell in cell = 0.4888586368237422  // @species H1 hidden 0.01 10000
+
+  // Reactions: rate laws in amount per time (compartment volume x concentration rate)
+  // @reaction A_MM
+  J3: A_cell => C_cell; J3_Vm*A_cell/(J3_Km + A_cell)
+  // @reaction A_REVCONV
+  // @multiplier act M_ACT C_cell
+  // @multiplier inh M_INH C_cell
+  J4: A_cell => B_cell; (J4_k1*A_cell - J4_k2*B_cell)*(C_cell^J4_m1_h/(J4_m1_K^J4_m1_h + C_cell^J4_m1_h))*(1/(1 + (C_cell/J4_m2_K)^J4_m2_h))
+  // @reaction A_BIND
+  // @multiplier lin M_LIN A_cell
+  // @multiplier lin M_LIN B_cell
+  // @multiplier lin M_LIN H2_cell
+  J7: H1_cell + C_cell => A_cell; (J7_k*H1_cell*C_cell)*(A_cell)*(B_cell)*(H2_cell)
+  // @reaction A_PROLIF
+  // @multiplier lin M_LIN B_cell
+  J8: H2_cell => 2 H2_cell; (J8_k*H2_cell)*(B_cell)
+
+  // Parameters. @bounds <lower> <upper>
+  J4_k1 = 1.5794696902463579  // @bounds 1e-06 1e+07
+  J4_k2 = 0.637117390138439  // @bounds 1e-06 1e+07
+  J3_Vm = 0.9618568736839208  // @bounds 1e-06 1e+07
+  J3_Km = 0.041395582288758816  // @bounds 1e-06 1e+07
+  J4_m1_h = 1  // @bounds 1 4
+  J4_m1_K = 0.7471940811045734  // @bounds 1e-06 1e+07
+  J4_m2_K = 3.784378312951682  // @bounds 1e-06 1e+07
+  J4_m2_h = 1  // @bounds 1 4
+  J7_k = 0.2244657751606587  // @bounds 1e-06 1e+07
+  J8_k = 1.2501080433542653  // @bounds 1e-06 1e+07
+end

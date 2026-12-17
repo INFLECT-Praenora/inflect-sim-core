@@ -1,0 +1,59 @@
+// EnsGen 0.0.1 model export
+model ensgen_model
+
+  // Compartments
+  compartment blood = 5
+  compartment tissue = 0.5
+
+  // Species: concentrations. @species <entity> <observed|hidden> <initial-value bounds>
+  species Drug_blood in blood = 20.0  // @species Drug observed 0.02 20000
+  species Cyt_tissue in tissue = 1.0  // @species Cyt observed 0.02 20000
+  species H1_blood in blood = 0.22839062892062426  // @species H1 hidden 0.02 20000
+  species H3_tissue in tissue = 5.786064070587669  // @species H3 hidden 0.02 20000
+  species H4_blood in blood = 50.07026885840157  // @species H4 hidden 0.02 20000
+  species Drug_tissue in tissue = 0.5358922121153996  // @species Drug hidden 0.02 20000
+  species H5_blood in blood = 373.4936517199812  // @species H5 hidden 0.02 20000
+
+  // Reactions: rate laws in amount per time (compartment volume x concentration rate)
+  // @reaction A_KILL
+  J1: Drug_blood => ; blood*(J1_k*Drug_blood*H1_blood)
+  // @reaction A_LOGIST
+  // @multiplier lin M_LIN Drug_tissue
+  J2: H3_tissue => 2 H3_tissue; tissue*(J2_k*H3_tissue*(1 - H3_tissue/J2_Xmax))*(Drug_tissue)
+  // @reaction A_MM
+  // @multiplier act M_ACT H1_blood
+  J3: H5_blood => Drug_blood; blood*(J3_Vm*H5_blood/(J3_Km + H5_blood))*(H1_blood^J3_m1_h/(J3_m1_K^J3_m1_h + H1_blood^J3_m1_h))
+  // @reaction A_DIM
+  // @multiplier act M_ACT Drug_tissue
+  J4: 2 H3_tissue => Cyt_tissue; tissue*(J4_k*H3_tissue^2)*(Drug_tissue^J4_m1_h/(J4_m1_K^J4_m1_h + Drug_tissue^J4_m1_h))
+  // @reaction A_MMREV
+  J5: Drug_blood => H1_blood; blood*(J5_Vm*(Drug_blood - H1_blood/J5_Keq)/(J5_Km*(1 + Drug_blood/J5_Km + H1_blood/J5_Kmp)))
+  // @reaction A_MMREV
+  // @multiplier act M_ACT H1_blood
+  J6: Drug_blood => H4_blood; blood*(J6_Vm*(Drug_blood - H4_blood/J6_Keq)/(J6_Km*(1 + Drug_blood/J6_Km + H4_blood/J6_Kmp)))*(H1_blood^J6_m1_h/(J6_m1_K^J6_m1_h + H1_blood^J6_m1_h))
+  // @reaction A_EXCH
+  J7: Drug_blood => Drug_tissue; blood*(J7_k*(Drug_blood - Drug_tissue))
+
+  // Parameters. @bounds <lower> <upper>
+  J1_k = 0.0349483620795967  // @bounds 1e-06 1e+07
+  J4_k = 0.14605816270722055  // @bounds 1e-06 1e+07
+  J5_Vm = 6.081541400395369  // @bounds 1e-06 1e+07
+  J5_Keq = 5.254071776663551  // @bounds 1e-06 1e+07
+  J5_Km = 2.489451111616278  // @bounds 1e-06 1e+07
+  J5_Kmp = 0.2716501966089388  // @bounds 1e-06 1e+07
+  J6_Vm = 0.9051838415375998  // @bounds 1e-06 1e+07
+  J6_Keq = 0.9791181999175812  // @bounds 1e-06 1e+07
+  J6_Km = 0.1452889936819259  // @bounds 1e-06 1e+07
+  J6_Kmp = 3.328372827311449  // @bounds 1e-06 1e+07
+  J2_k = 0.024062888966742604  // @bounds 1e-06 1e+07
+  J2_Xmax = 3.0456903018078187  // @bounds 1e-06 1e+07
+  J3_m1_h = 4  // @bounds 1 4
+  J3_m1_K = 5.551077535939956  // @bounds 1e-06 1e+07
+  J7_k = 0.25716858326801734  // @bounds 1e-06 1e+07
+  J6_m1_h = 1  // @bounds 1 4
+  J6_m1_K = 1.0494232338373388  // @bounds 1e-06 1e+07
+  J3_Vm = 2.0523166868259968  // @bounds 1e-06 1e+07
+  J3_Km = 0.6455863506827103  // @bounds 1e-06 1e+07
+  J4_m1_h = 1.9423587052188358  // @bounds 1 4
+  J4_m1_K = 2.1418101197162085  // @bounds 1e-06 1e+07
+end

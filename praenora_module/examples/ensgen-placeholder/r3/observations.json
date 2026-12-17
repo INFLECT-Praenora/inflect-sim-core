@@ -1,0 +1,262 @@
+{
+ "window": {
+  "start": 0.0,
+  "end": 20.0
+ },
+ "time_unit": "min",
+ "x-note": "placeholder: noise-free data simulated from truth.ant",
+ "observations": [
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 0.0,
+   "value": 20.0
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 0.0,
+   "value": 1.0
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 1.0,
+   "value": 15.586069583414092
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 1.0,
+   "value": 2.303139045801875
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 2.0,
+   "value": 13.819198137396151
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 2.0,
+   "value": 3.042943595049906
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 3.0,
+   "value": 12.932345046204798
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 3.0,
+   "value": 3.4716938399702966
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 4.0,
+   "value": 12.345141070716174
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 4.0,
+   "value": 3.745659805297325
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 5.0,
+   "value": 11.866737875154346
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 5.0,
+   "value": 3.938691931014356
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 6.0,
+   "value": 11.43411005942936
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 6.0,
+   "value": 4.086148914101265
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 7.0,
+   "value": 11.026231128383902
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 7.0,
+   "value": 4.2053936851891605
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 8.0,
+   "value": 10.63585311723818
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 8.0,
+   "value": 4.305331761402487
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 9.0,
+   "value": 10.260261420777507
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 9.0,
+   "value": 4.3908476572640485
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 10.0,
+   "value": 9.898257293828001
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 10.0,
+   "value": 4.4648626578885
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 11.0,
+   "value": 9.549120446280185
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 11.0,
+   "value": 4.529324085709246
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 12.0,
+   "value": 9.212335315508621
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 12.0,
+   "value": 4.585637269037765
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 13.0,
+   "value": 8.887440659732547
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 13.0,
+   "value": 4.634903604372533
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 14.0,
+   "value": 8.574007477020531
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 14.0,
+   "value": 4.6780299919660475
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 15.0,
+   "value": 8.271629910277706
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 15.0,
+   "value": 4.715782279128479
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 16.0,
+   "value": 7.979917163078431
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 16.0,
+   "value": 4.748817873087034
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 17.0,
+   "value": 7.6984923736580315
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 17.0,
+   "value": 4.777707902662463
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 18.0,
+   "value": 7.426992387886216
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 18.0,
+   "value": 4.802951491992076
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 19.0,
+   "value": 7.165067230631493
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 19.0,
+   "value": 4.824984693649602
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Drug_blood",
+   "time": 20.0,
+   "value": 6.912379264156589
+  },
+  {
+   "series_id": "r3",
+   "variable_id": "Cyt_tissue",
+   "time": 20.0,
+   "value": 4.844189537268034
+  }
+ ]
+}

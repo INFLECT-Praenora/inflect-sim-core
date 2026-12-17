@@ -1,0 +1,46 @@
+// EnsGen 0.0.1 model export
+model ensgen_model
+
+  // Compartments
+  compartment cell = 1
+
+  // Species: concentrations. @species <entity> <observed|hidden> <initial-value bounds>
+  species A_cell in cell = 10.0  // @species A observed 0.01 10000
+  species B_cell in cell = 0.0  // @species B observed 0.01 10000
+  species C_cell in cell = 0.0  // @species C observed 0.01 10000
+  species H1_cell in cell = 24.655024611657275  // @species H1 hidden 0.01 10000
+  species H2_cell in cell = 4.416858741754155  // @species H2 hidden 0.01 10000
+  species H3_cell in cell = 1.9793729336679848  // @species H3 hidden 0.01 10000
+
+  // Reactions: rate laws in amount per time (compartment volume x concentration rate)
+  // @reaction A_SYN
+  // @multiplier act M_ACT H2_cell
+  J1: => B_cell; (J1_k0)*(H2_cell^J1_m1_h/(J1_m1_K^J1_m1_h + H2_cell^J1_m1_h))
+  // @reaction A_LOGIST
+  J2: H2_cell => 2 H2_cell; J2_k*H2_cell*(1 - H2_cell/J2_Xmax)
+  // @reaction A_BIND
+  J3: H1_cell + B_cell => C_cell; J3_k*H1_cell*B_cell
+  // @reaction A_CONV
+  J4: A_cell => B_cell; J4_k*A_cell
+  // @reaction A_LOGIST
+  J5: H1_cell => 2 H1_cell; J5_k*H1_cell*(1 - H1_cell/J5_Xmax)
+  // @reaction A_MM
+  J6: A_cell => H2_cell; J6_Vm*A_cell/(J6_Km + A_cell)
+  // @reaction A_MM
+  J7: H2_cell => H3_cell; J7_Vm*H2_cell/(J7_Km + H2_cell)
+
+  // Parameters. @bounds <lower> <upper>
+  J3_k = 0.0563360131457622  // @bounds 1e-06 1e+07
+  J2_k = 5.650995393489932  // @bounds 1e-06 1e+07
+  J2_Xmax = 0.13421793094147413  // @bounds 1e-06 1e+07
+  J5_k = 6.376356197719032  // @bounds 1e-06 1e+07
+  J5_Xmax = 3.815386350472743  // @bounds 1e-06 1e+07
+  J1_m1_h = 4  // @bounds 1 4
+  J1_m1_K = 0.23175344711192467  // @bounds 1e-06 1e+07
+  J1_k0 = 0.5479321056239046  // @bounds 1e-06 1e+07
+  J4_k = 0.4576756419890265  // @bounds 1e-06 1e+07
+  J6_Vm = 0.6494334075214364  // @bounds 1e-06 1e+07
+  J6_Km = 8.858026118746645  // @bounds 1e-06 1e+07
+  J7_Vm = 1.013211801554179  // @bounds 1e-06 1e+07
+  J7_Km = 5.542178458015044  // @bounds 1e-06 1e+07
+end

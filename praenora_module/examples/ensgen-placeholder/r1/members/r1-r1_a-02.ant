@@ -1,0 +1,34 @@
+// EnsGen 0.0.1 model export
+model ensgen_model
+
+  // Compartments
+  compartment cell = 1
+
+  // Species: concentrations. @species <entity> <observed|hidden> <initial-value bounds>
+  species A_cell in cell = 10.0  // @species A observed 0.01 10000
+  species B_cell in cell = 0.0  // @species B observed 0.01 10000
+  species C_cell in cell = 0.0  // @species C observed 0.01 10000
+
+  // Reactions: rate laws in amount per time (compartment volume x concentration rate)
+  // @reaction A_DIM
+  // @multiplier act M_ACT B_cell
+  J1: 2 A_cell => C_cell; (J1_k*A_cell^2)*(B_cell^J1_m1_h/(J1_m1_K^J1_m1_h + B_cell^J1_m1_h))
+  // @reaction A_LOGIST
+  // @multiplier inh M_INH B_cell
+  J5: A_cell => 2 A_cell; (J5_k*A_cell*(1 - A_cell/J5_Xmax))*(1/(1 + (B_cell/J5_m1_K)^J5_m1_h))
+  // @reaction A_CONV
+  J6: B_cell => C_cell; J6_k*B_cell
+  // @reaction A_CONV
+  J7: A_cell => B_cell; J7_k*A_cell
+
+  // Parameters. @bounds <lower> <upper>
+  J7_k = 0.49910893275218454  // @bounds 1e-06 1e+07
+  J1_m1_h = 2.5438938307757204  // @bounds 1 4
+  J1_m1_K = 6.117553143908408  // @bounds 1e-06 1e+07
+  J5_m1_K = 0.1182933607192344  // @bounds 1e-06 1e+07
+  J5_m1_h = 4  // @bounds 1 4
+  J1_k = 0.011854182538076206  // @bounds 1e-06 1e+07
+  J5_k = 0.06571562078438466  // @bounds 1e-06 1e+07
+  J5_Xmax = 12.91038345471029  // @bounds 1e-06 1e+07
+  J6_k = 0.19539273087581915  // @bounds 1e-06 1e+07
+end

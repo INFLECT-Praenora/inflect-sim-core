@@ -1,0 +1,44 @@
+{
+  "kind": "workflow-definition",
+  "format_version": "0.1.0",
+  "name": "circle.ensemble-forecast",
+  "version": "0.1.0",
+  "status": "draft",
+  "summary": "Forecasts from a given ensemble of candidate models: the predict step of pmp.continuous-forecast on its own, its candidates a workflow input instead of the propose and curate steps' output.",
+  "inputs": {
+    "candidates": {
+      "type": "pmp.candidate-set",
+      "type_version": "0.1.0"
+    },
+    "observations": {
+      "type": "pmp.observation-batch",
+      "type_version": "0.1.0"
+    }
+  },
+  "steps": {
+    "predict": {
+      "capability": "pmp.predict",
+      "capability_version": "0.1.0"
+    }
+  },
+  "connections": [
+    {
+      "from": "inputs.candidates",
+      "to": "predict.candidates"
+    },
+    {
+      "from": "inputs.observations",
+      "to": "predict.observations"
+    },
+    {
+      "from": "predict.predictions",
+      "to": "outputs.predictions"
+    }
+  ],
+  "outputs": {
+    "predictions": {
+      "type": "pmp.prediction-set",
+      "type_version": "0.1.0"
+    }
+  }
+}

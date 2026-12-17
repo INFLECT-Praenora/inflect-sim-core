@@ -1,0 +1,67 @@
+// EnsGen 0.0.1 model export
+model ensgen_model
+
+  // Compartments
+  compartment blood = 5
+  compartment tissue = 0.5
+
+  // Species: concentrations. @species <entity> <observed|hidden> <initial-value bounds>
+  species Drug_blood in blood = 20.0  // @species Drug observed 0.02 20000
+  species Cyt_tissue in tissue = 1.0  // @species Cyt observed 0.02 20000
+  species H3_tissue in tissue = 494.9107978101235  // @species H3 hidden 0.02 20000
+  species H1_blood in blood = 3.123627895241945  // @species H1 hidden 0.02 20000
+  species H1_tissue in tissue = 4.245877986183908  // @species H1 hidden 0.02 20000
+  species H3_blood in blood = 539.3542049719845  // @species H3 hidden 0.02 20000
+  species Drug_tissue in tissue = 0.20836795260419552  // @species Drug hidden 0.02 20000
+
+  // Reactions: rate laws in amount per time (compartment volume x concentration rate)
+  // @reaction A_REVCONV
+  // @multiplier act M_ACT Drug_blood
+  J1: Drug_blood => H1_blood; blood*(J1_k1*Drug_blood - J1_k2*H1_blood)*(Drug_blood^J1_m1_h/(J1_m1_K^J1_m1_h + Drug_blood^J1_m1_h))
+  // @reaction A_MMREV
+  // @multiplier inh M_INH Cyt_tissue
+  J4: Cyt_tissue => H3_tissue; tissue*(J4_Vm*(Cyt_tissue - H3_tissue/J4_Keq)/(J4_Km*(1 + Cyt_tissue/J4_Km + H3_tissue/J4_Kmp)))*(1/(1 + (Cyt_tissue/J4_m1_K)^J4_m1_h))
+  // @reaction A_EXCH
+  // @multiplier inh M_INH Drug_blood
+  J5: H1_blood => H1_tissue; blood*(J5_k*(H1_blood - H1_tissue))*(1/(1 + (Drug_blood/J5_m1_K)^J5_m1_h))
+  // @reaction A_TRANS
+  J6: H3_tissue => H3_blood; tissue*(J6_k*H3_tissue)
+  // @reaction A_CONV
+  J7: H1_tissue => H3_tissue; tissue*(J7_k*H1_tissue)
+  // @reaction A_KILL
+  J9: H1_tissue => ; tissue*(J9_k*H1_tissue*Cyt_tissue)
+  // @reaction A_EXCH
+  // @multiplier inh M_INH H1_tissue
+  J10: Drug_tissue => Drug_blood; tissue*(J10_k*(Drug_tissue - Drug_blood))*(1/(1 + (H1_tissue/J10_m1_K)^J10_m1_h))
+  // @reaction A_MMREV
+  J11: Drug_tissue => H3_tissue; tissue*(J11_Vm*(Drug_tissue - H3_tissue/J11_Keq)/(J11_Km*(1 + Drug_tissue/J11_Km + H3_tissue/J11_Kmp)))
+  // @reaction A_LOGIST
+  J12: H3_blood => 2 H3_blood; blood*(J12_k*H3_blood*(1 - H3_blood/J12_Xmax))
+
+  // Parameters. @bounds <lower> <upper>
+  J4_Vm = 0.2796915606922998  // @bounds 1e-06 1e+07
+  J4_Keq = 1.6726151473331654  // @bounds 1e-06 1e+07
+  J4_Km = 0.19139360561041516  // @bounds 1e-06 1e+07
+  J4_Kmp = 1.2860970475015883  // @bounds 1e-06 1e+07
+  J1_m1_h = 2.981276993073272  // @bounds 1 4
+  J1_m1_K = 13.53867452957526  // @bounds 1e-06 1e+07
+  J4_m1_K = 3.117179621292153  // @bounds 1e-06 1e+07
+  J4_m1_h = 4  // @bounds 1 4
+  J1_k1 = 0.32390706597999264  // @bounds 1e-06 1e+07
+  J1_k2 = 0.29110025219542357  // @bounds 1e-06 1e+07
+  J5_k = 3.769633736707699  // @bounds 1e-06 1e+07
+  J6_k = 0.36258724095068234  // @bounds 1e-06 1e+07
+  J5_m1_K = 2.2139475042500307  // @bounds 1e-06 1e+07
+  J5_m1_h = 2.1799754049989346  // @bounds 1 4
+  J7_k = 6.863880121468293  // @bounds 1e-06 1e+07
+  J9_k = 1.8454336772774387  // @bounds 1e-06 1e+07
+  J10_k = 3.0058933640156935  // @bounds 1e-06 1e+07
+  J11_Vm = 1.0659282251312812  // @bounds 1e-06 1e+07
+  J11_Keq = 3.369390090917405  // @bounds 1e-06 1e+07
+  J11_Km = 0.49488086387409186  // @bounds 1e-06 1e+07
+  J11_Kmp = 1.853794496036451  // @bounds 1e-06 1e+07
+  J10_m1_K = 0.36271093057572523  // @bounds 1e-06 1e+07
+  J10_m1_h = 1.2242654716625592  // @bounds 1 4
+  J12_k = 2.2077455080280814  // @bounds 1e-06 1e+07
+  J12_Xmax = 0.20085624088066734  // @bounds 1e-06 1e+07
+end
