@@ -24,8 +24,10 @@ The runtime's module developer guide (`main`, "Determinism and portability") all
 file I/O: everything it computes from comes through its documents, and every workflow output is a
 recorded message. So:
 
-- **Members travel inline.** Each `model.href` is a `data:` URI carrying the Antimony text. File
-  paths, `file://` and other URIs are refused, even when the file exists.
+- **Members travel inline.** Each `model.href` is a `data:` URI carrying the Antimony text, one of
+  the two forms of runtime ADR-0052 (PR #73, on the way to `develop`). The other form, a path
+  relative to the work root, is refused with `UNSUPPORTED`, even when the file exists; anything else
+  (absolute paths, `file:` and remote URIs) is invalid.
 - **The output is the message.** Forecasts are JSON rows in `predictions`; the module writes no
   files.
 - **The simulation stays in memory.** See the next section.
@@ -79,8 +81,13 @@ go.
 **Inputs**
 - `candidates`: `candidates[] {id, model {href, sha256}, parameters, status, origin, x-…}`.
   - `model.href`: a `data:` URI carrying the member's Antimony text, base64
-    (`data:text/plain;charset=utf-8;base64,…`) or percent-encoded (`data:,…`).
-  - `model.sha256`: the hex SHA-256 of that text (UTF-8 bytes).
+    (`data:text/plain;charset=utf-8;base64,…`) or percent-encoded (`data:,…`), decoded as
+    ADR-0052 and `praenora.sdk.read_href` define it. `tests/href_cases.json`, the runtime's shared
+    cases for `read_href`, checks that the module gives the same bytes and errors.
+  - `model.sha256`: the lower-case hex SHA-256 of that text (UTF-8 bytes).
+  - Errors use the runtime's statuses: `INVALID_ARGUMENT` for a bad `href` or `sha256` form,
+    `DATA_INVALID` for data that doesn't decode, isn't UTF-8 or doesn't match its digest,
+    `RESOURCE_EXHAUSTED` beyond 64 MiB, `UNSUPPORTED` for a file path.
   - `parameters` are passed to sim-core as overrides.
 - `observations`: needs `window.end`, `time_unit`, and rows of exactly one `series_id`.
 
@@ -110,16 +117,16 @@ From the repository root, with the library installed (`uv sync --extra tellurium
 uv run pytest praenora_module/tests -m "slow or not slow"
 ```
 
-- The fast tests (parameters, inline models, sha256 checks, the placeholder) also run in the repo's
-  default `pytest`.
+- The fast tests (parameters, inline models, sha256 checks, the runtime's href cases, the
+  placeholder) also run in the repo's default `pytest`.
 - The slow ones run tellurium. The two that need `simulate_ensemble` skip in an environment without
   it.
 - The module-class test also needs `praenora.sdk`. Put praenora-runtime's `python/` directory on
   `PYTHONPATH`; without it, that test is skipped.
 
-Checked on 2026-12-17: all 13 pass with current sim-core (RoadRunner 2.12); in a copy of
+Checked on 2026-12-17: all 81 pass with current sim-core (RoadRunner 2.12); in a copy of
 praenora-runtime-pyenv 0.1.0's environment (sim-core `9a10a27`, RoadRunner 2.11, made with
-`uv sync --frozen --extra tellurium` from its lock file) 11 pass and the 2 `simulate_ensemble` tests
+`uv sync --frozen --extra tellurium` from its lock file) 79 pass and the 2 `simulate_ensemble` tests
 skip. There the vectors' values differ from the expected ones by at most 3e-9 (relative).
 
 ## Test vectors

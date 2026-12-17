@@ -23,8 +23,8 @@ from . import core
 _NAME = "simcore-predict"
 
 
-def _invalid(message):
-    raise sdk.Error(sdk.Status.INVALID_ARGUMENT, _NAME + ": " + message)
+def _invalid(message, status="INVALID_ARGUMENT"):
+    raise sdk.Error(getattr(sdk.Status, status, sdk.Status.INVALID_ARGUMENT), _NAME + ": " + message)
 
 
 def _input(document, port):
@@ -58,7 +58,7 @@ class Predict(sdk.Module):
             info = {}
             data = core.predict(candidates, observations, self.parameters, info)
         except core.PredictError as e:
-            _invalid(str(e))
+            _invalid(str(e), e.status)
         members = data["x-members"]
         self.ticks += 1
         self.members += len(members)

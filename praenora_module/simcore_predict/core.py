@@ -6,9 +6,10 @@ be tested without praenora.sdk. module.py is the thin class the runtime calls.
 Message layout (PROVISIONAL, pending the team's contract):
   in   pmp.candidate-set@0.1.0: candidates[] {id, model {href, sha256}, parameters, status, origin, x-...};
        href: an RFC 2397 data: URI carrying the member's Antimony text in the message itself (base64
-       or percent-encoded); sha256 is the digest of that text. Members are not read from files: the
-       runtime's current rules allow a module no file I/O (everything it computes from comes
-       through its documents), so file paths and file:// URIs are refused
+       or percent-encoded, as runtime ADR-0052 defines it); sha256 is the digest of that text.
+       Members are not read from files: the runtime's current rules allow a module no file I/O
+       (everything it computes from comes through its documents), so a relative path is refused
+       (UNSUPPORTED), and any other href is invalid
        pmp.observation-batch@0.1.0: window {start, end}, time_unit, observations[] {series_id, variable_id, ...}
   out  pmp.prediction-set@0.1.0: issued_at (= the window's end), time_unit, and one row per member,
        variable and output time: {series_id, variable_id, time, prediction_kind "state",
@@ -24,7 +25,7 @@ import binascii
 import hashlib
 import itertools
 import math
-import os
+import re
 from urllib.parse import unquote_to_bytes
 
 PREDICTION_KIND = "state"
@@ -35,8 +36,14 @@ _TIME_TOL = 1e-9
 
 
 class PredictError(ValueError):
-    """A request the step cannot serve (bad parameters or messages, a model not inline or altered).
-    module.py turns it into the runtime's INVALID_ARGUMENT."""
+    """A request the step cannot serve. status names the runtime's status for it (praenora.sdk.Status):
+    INVALID_ARGUMENT for bad parameters or messages, DATA_INVALID for a model that does not decode or
+    match its sha256, RESOURCE_EXHAUSTED for one beyond MODEL_MAX_BYTES, UNSUPPORTED for a model
+    href this module does not read (a file path). module.py raises it as that status."""
+
+    def __init__(self, message, status="INVALID_ARGUMENT"):
+        super().__init__(message)
+        self.status = status
 
 
 def parameters(raw):
@@ -60,25 +67,83 @@ def parameters(raw):
     return p
 
 
-def read_model(href):
-    """The bytes of a member's model. href is an RFC 2397 data: URI carrying the model in the message
-    itself, base64 (data:...;base64,<text>) or percent-encoded (data:,<text>). Anything else (a file
-    path, a file:// or other URI) is refused: the module reads no files."""
-    if not isinstance(href, str) or not href:
-        raise PredictError("model.href must be a non-empty string")
-    if href[:5].lower() != "data:":
-        raise PredictError("model.href must be a data: URI carrying the model (got %r); the module "
-                           "reads no files, so put the member's Antimony text in the candidate set"
-                           % (href if len(href) <= 60 else href[:57] + "..."))
+# The size limit of a model, as praenora.sdk.read_href's default (the simulation service's limit).
+MODEL_MAX_BYTES = 64 << 20
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_BASE64 = re.compile(r"^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$")
+_HEX = frozenset("0123456789abcdefABCDEF")
+
+
+def _shown(href):
+    return repr(href if len(href) <= 60 else href[:57] + "...")
+
+
+def _relative_path(href):
+    """Whether href has the form of a relative path of runtime ADR-0052: segments separated by "/",
+    none empty, "." or "..", none holding a backslash or U+0000, each at most 255 bytes of UTF-8, no
+    ":" in the first, at most 4096 characters."""
+    if len(href) > 4096:
+        return False
+    segments = href.split("/")
+    if ":" in segments[0]:
+        return False
+    return all(seg not in ("", ".", "..") and "\\" not in seg and "\0" not in seg
+               and len(seg.encode("utf-8")) <= 255 for seg in segments)
+
+
+def read_model(href, sha256, max_bytes=MODEL_MAX_BYTES):
+    """The bytes of a member's model, checked against sha256, following runtime ADR-0052 and its
+    praenora.sdk.read_href for data: URIs.
+
+    href must be an RFC 2397 data: URI ("data:" in lower case, at most 256 bytes of media type and
+    parameters, ","). The data is base64 when the last parameter is ";base64" (any case; the
+    standard alphabet, padding required, no whitespace), else percent-encoded: "%" and two hex
+    digits stand for a byte, every other character for its UTF-8 bytes. A relative path (ADR-0052's
+    other form, a file below the work root) is refused with UNSUPPORTED: the module reads no files.
+    The checks run in read_href's order: the forms of href and sha256, the data, the size, the
+    digest."""
+    if not isinstance(href, str) or not isinstance(sha256, str):
+        raise PredictError("model.href and model.sha256 must be strings")
+    try:
+        href.encode("utf-8")
+    except UnicodeEncodeError:
+        raise PredictError("model.href is not Unicode text")
+    is_data = href.startswith("data:")
+    if not is_data and _relative_path(href):
+        raise PredictError("model.href %s is a file path; this module reads no files, so the model "
+                           "must travel in the message as a data: URI" % _shown(href), "UNSUPPORTED")
+    if not is_data:
+        raise PredictError("model.href %s is neither a data: URI nor a relative path" % _shown(href))
     header, sep, payload = href[5:].partition(",")
-    if not sep:
-        raise PredictError("model.href: a data: URI needs a comma before its data")
+    if not sep or len(header.encode("utf-8")) > 256:
+        raise PredictError("model.href %s: a data: URI needs at most 256 bytes of media type and "
+                           "parameters, then a comma" % _shown(href))
+    if not _SHA256.match(sha256):
+        raise PredictError("model.sha256 must be 64 lower-case hex digits")
     if header.lower().endswith(";base64"):
-        try:
-            return base64.b64decode(payload, validate=True)
-        except (binascii.Error, ValueError):
-            raise PredictError("model.href: the data: URI is not valid base64")
-    return unquote_to_bytes(payload)
+        if not _BASE64.match(payload):
+            raise PredictError("model.href: the data: URI is not valid base64", "DATA_INVALID")
+        data = base64.b64decode(payload)
+    else:
+        out, i = bytearray(), 0
+        while True:
+            j = payload.find("%", i)
+            if j < 0:
+                out += payload[i:].encode("utf-8")
+                break
+            out += payload[i:j].encode("utf-8")
+            digits = payload[j + 1:j + 3]
+            if len(digits) != 2 or not set(digits) <= _HEX:
+                raise PredictError("model.href: the data: URI has a bad percent escape", "DATA_INVALID")
+            out.append(int(digits, 16))
+            i = j + 3
+        data = bytes(out)
+    if len(data) > max_bytes:
+        raise PredictError("model.href: the model is larger than %d bytes" % max_bytes,
+                           "RESOURCE_EXHAUSTED")
+    if hashlib.sha256(data).hexdigest() != sha256:
+        raise PredictError("the model does not match its sha256", "DATA_INVALID")
+    return data
 
 
 def load_models(candidate_set):
@@ -94,15 +159,13 @@ def load_models(candidate_set):
             raise PredictError("candidate id %r appears twice" % c["id"])
         seen.add(c["id"])
         try:
-            data = read_model(c["model"].get("href"))
+            data = read_model(c["model"].get("href"), c["model"].get("sha256"))
         except PredictError as e:
-            raise PredictError("candidate %s: %s" % (c["id"], e))
-        if hashlib.sha256(data).hexdigest() != c["model"].get("sha256"):
-            raise PredictError("candidate %s: the model does not match its sha256" % c["id"])
+            raise PredictError("candidate %s: %s" % (c["id"], e), e.status)
         try:
             out.append((c, data.decode("utf-8")))
         except UnicodeDecodeError:
-            raise PredictError("candidate %s: the model is not UTF-8 text" % c["id"])
+            raise PredictError("candidate %s: the model is not UTF-8 text" % c["id"], "DATA_INVALID")
     return out
 
 
@@ -147,15 +210,15 @@ def _run_ensemble(api, models, species, p, model_end, model_interval):
 
     simulate_ensemble always writes its (member x time) dataset to a zarr store at out_uri. Here
     that is fsspec's in-memory filesystem (memory://), not a file: the store is read back and
-    removed again, and nothing touches the disk. Its name is unique within the process (no
-    randomness) and never reaches the output."""
+    removed again, and nothing touches the disk. Its name is unique within the process (a counter:
+    no randomness, clock or process id) and never reaches the output."""
     fsspec, xr, EnsembleMember, EnsembleRequest, simulate_ensemble = api
     members = [EnsembleMember(model=text, model_format="antimony",
                               parameters=dict(c.get("parameters") or {}))
                for c, text in models]
     request = EnsembleRequest(duration=model_end, interval=model_interval, observables=list(species),
-                              engine=p["engine"], max_workers=1)  # one process: the runtime's sandbox
-    uri = "memory://simcore-predict/%d-%d.zarr" % (os.getpid(), next(_STORE_IDS))  # allows no fork
+                              engine=p["engine"], max_workers=1)  # one process: the runtime's sandbox allows no fork
+    uri = "memory://simcore-predict/%d.zarr" % next(_STORE_IDS)
     memory = fsspec.filesystem("memory")
     try:
         result = simulate_ensemble(members, request, out_uri=uri)

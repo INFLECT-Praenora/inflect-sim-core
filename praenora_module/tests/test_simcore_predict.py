@@ -6,6 +6,7 @@ directory on the path) and skips without it.
 """
 import base64
 import copy
+import hashlib
 import json
 import os
 from urllib.parse import quote
@@ -89,6 +90,38 @@ def test_data_uri_forms():
     member["model"]["href"] = "data:;base64,@@@"
     with pytest.raises(core.PredictError, match="base64"):
         core.load_models({"candidates": [member]})
+
+
+HREF_CASES = os.path.join(HERE, "href_cases.json")
+
+
+def _href_cases():
+    with open(HREF_CASES) as f:
+        return json.load(f)["cases"]
+
+
+@pytest.mark.parametrize("case", _href_cases(), ids=lambda c: c["name"])
+def test_href_cases_of_the_runtime(case):
+    """The runtime's shared cases for praenora.sdk.read_href (tests/href_cases.json, copied from
+    praenora-runtime tests/fixtures/hrefs/cases.json, PR #73 at 495ffa8). For a data: URI and for
+    an invalid href the module answers as read_href does; a valid relative path, which read_href
+    reads below the work root, the module refuses with UNSUPPORTED, since it reads no files."""
+    href = case["href"]
+    sha256 = case.get("sha256")
+    if sha256 is None:
+        text = case["expect"].get("text", "")
+        sha256 = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    kwargs = {"max_bytes": case["max_bytes"]} if "max_bytes" in case else {}
+    if not href.startswith("data:") and core._relative_path(href):
+        expected = {"status": "UNSUPPORTED"}
+    else:
+        expected = case["expect"]
+    if "text" in expected:
+        assert core.read_model(href, sha256, **kwargs) == expected["text"].encode("utf-8")
+    else:
+        with pytest.raises(core.PredictError) as e:
+            core.read_model(href, sha256, **kwargs)
+        assert e.value.status == expected["status"]
 
 
 def test_vectors_file_is_well_formed():
