@@ -160,6 +160,63 @@ def test_failed_member_is_listed_not_predicted():
     assert {r["variable_id"] for r in data["predictions"]} == {"Drug_blood", "Cyt_tissue"}
 
 
+def _same(a, b, tol=1e-12):
+    if isinstance(a, dict):
+        return isinstance(b, dict) and a.keys() == b.keys() and all(_same(a[k], b[k], tol) for k in a)
+    if isinstance(a, list):
+        return isinstance(b, list) and len(a) == len(b) and all(_same(x, y, tol) for x, y in zip(a, b))
+    if isinstance(a, float) and isinstance(b, float):
+        return abs(a - b) <= tol * max(1.0, abs(b))
+    return a == b
+
+
+@pytest.mark.slow
+def test_both_simulation_paths_give_the_same_output(monkeypatch):
+    """simulate_ensemble and the member-by-member fallback give the same message, a failing member
+    included, so the output does not depend on which one the environment has."""
+    if core._ensemble_api() is None:
+        pytest.skip("this environment has no simulate_ensemble (or no xarray, zarr, fsspec)")
+    _, candidates, observations = load("r3")
+    ids = {"r3-r3_a-00", "r3-r3_a-01", "r3-r3_b-02"}  # r3_b-02 fails at t ~ 21.6 (see the README)
+    params = {"horizon": 4.0, "output_interval": 1.0}
+    info_e, info_m = {}, {}
+    by_ensemble = core.predict(subset(candidates, ids), observations, params, info_e)
+    monkeypatch.setattr(core, "_ensemble_api", lambda: None)
+    by_members = core.predict(subset(candidates, ids), observations, params, info_m)
+    assert (info_e["simulation"], info_m["simulation"]) == ("simulate_ensemble", "simulate")
+    assert [m["used"] for m in by_members["x-members"]] == [True, True, False]
+    assert _same(by_ensemble, by_members)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("ensemble", [True, False], ids=["simulate_ensemble", "simulate"])
+def test_no_files_are_written(tmp_path, monkeypatch, ensemble):
+    """Neither path touches the disk: the working directory and the temporary directory stay
+    empty, and simulate_ensemble's in-memory store is gone after the step."""
+    import tempfile
+
+    if ensemble and core._ensemble_api() is None:
+        pytest.skip("this environment has no simulate_ensemble (or no xarray, zarr, fsspec)")
+    if not ensemble:
+        monkeypatch.setattr(core, "_ensemble_api", lambda: None)
+    _, candidates, observations = load("r1")
+    one = subset(candidates, {candidates["candidates"][0]["id"]})
+    work, tmp = tmp_path / "work", tmp_path / "tmp"
+    work.mkdir()
+    tmp.mkdir()
+    monkeypatch.chdir(work)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp))
+    for name in ("TMPDIR", "TEMP", "TMP"):
+        monkeypatch.setenv(name, str(tmp))
+    data = core.predict(one, observations, {"horizon": 2.0})
+    assert len(data["predictions"]) == 3 * 3
+    assert list(work.iterdir()) == [] and list(tmp.iterdir()) == []
+    if ensemble:
+        import fsspec
+        memory = fsspec.filesystem("memory")
+        assert not memory.exists("/simcore-predict") or memory.ls("/simcore-predict") == []
+
+
 @pytest.mark.slow
 def test_module_class_through_the_sdk_test_kit():
     testing = pytest.importorskip("praenora.sdk.testing")
@@ -176,4 +233,5 @@ def test_module_class_through_the_sdk_test_kit():
     rows = result["outputs"]["predictions"]["data"]["predictions"]
     assert len(rows) == 3 * 3  # one member x three variables x times 20, 21, 22
     assert driver.adapter is not None
+    assert driver.module.diagnostics()["simulation"] in ("simulate_ensemble", "simulate")
     driver.finalize()
