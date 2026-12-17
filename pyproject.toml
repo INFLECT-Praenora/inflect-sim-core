@@ -164,7 +164,7 @@ override-dependencies = [
   "viva-superpowers[evaluator] @ git+https://github.com/vivarium-collective/viva-superpowers.git@18caf52de58197094acb6a031da13cd4b30cf698",
   "viva-basic-processes @ git+https://github.com/vivarium-collective/viva-basic-processes.git@6df549394fbbc1a513acf0b2fbcde731ec6024d2",
   "viva-workspace @ git+https://github.com/vivarium-collective/viva-workspace.git@4331ef7cb9078eb675a05621abb815e01262cba9",
-  "engine-core @ git+https://github.com/vivarium-collective/engine-core.git@161b42a3add84468a673dd620972bb1e610f1978",
+  "engine-core @ git+https://github.com/vivarium-collective/engine-core.git@031f8ca5114f744362b32805d06d15fbba52f7e5",
 ]
 
 [tool.simulation-core.biogears]
