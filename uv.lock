@@ -13,7 +13,7 @@ resolution-markers = [
 [manifest]
 overrides = [
     { name = "bigraph-schema", specifier = ">=1.9.1" },
-    { name = "engine-core", git = "https://github.com/vivarium-collective/engine-core.git?rev=161b42a3add84468a673dd620972bb1e610f1978" },
+    { name = "engine-core", git = "https://github.com/vivarium-collective/engine-core.git?rev=031f8ca5114f744362b32805d06d15fbba52f7e5" },
     { name = "libroadrunner", specifier = ">=2.12.0" },
     { name = "viva-basic-processes", git = "https://github.com/vivarium-collective/viva-basic-processes.git?rev=6df549394fbbc1a513acf0b2fbcde731ec6024d2" },
     { name = "viva-superpowers", extras = ["evaluator"], git = "https://github.com/vivarium-collective/viva-superpowers.git?rev=18caf52de58197094acb6a031da13cd4b30cf698" },
@@ -504,7 +504,7 @@ wheels = [
 [[package]]
 name = "engine-core"
 version = "0.1.0"
-source = { git = "https://github.com/vivarium-collective/engine-core.git?rev=161b42a3add84468a673dd620972bb1e610f1978#161b42a3add84468a673dd620972bb1e610f1978" }
+source = { git = "https://github.com/vivarium-collective/engine-core.git?rev=031f8ca5114f744362b32805d06d15fbba52f7e5#031f8ca5114f744362b32805d06d15fbba52f7e5" }
 dependencies = [
     { name = "bigraph-schema" },
     { name = "process-bigraph" },
