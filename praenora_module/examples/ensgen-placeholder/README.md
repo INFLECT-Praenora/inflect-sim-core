@@ -16,14 +16,16 @@ curated library and cascade model…") on two of its reference problems, with th
 
 ## Files in each folder
 
-- `members/*.ant`: the ensemble members.
-- `candidates.json`: shaped like `pmp.candidate-set@0.1.0`.
-  - `model.href` is **relative to the folder that holds `candidates.json`**.
-  - `model.sha256` is the hash of the file's bytes.
+- `candidates.json`: the ensemble, shaped like `pmp.candidate-set@0.1.0`. It is self-contained:
+  - `model.href` is a base64 `data:` URI carrying the member's Antimony text, because the
+    predict module reads no files (the runtime's current rules allow a module no file I/O).
+  - `model.sha256` is the hash of that text.
   - `x-` fields come from the `evolve_trial` log: fit score (`x-fitness`), generations,
     reactions, hidden species, batch and run.
 - `observations.json`: shaped like `pmp.observation-batch@0.1.0`. It holds noise-free data from
   the true model at t = 0, 1, …, 20 (window end = 20); `variable_id` is the model's species id.
+- `members/*.ant`: readable copies of the members, the same text as in `candidates.json`. Nothing
+  reads them at run time.
 - `truth.ant`: the true model, so forecasts can be checked against it.
 
 ## One change from EnsGen's raw export
@@ -43,4 +45,7 @@ Ron. EnsGen's export also doesn't yet write the metadata header the spec describ
 ## Regenerating
 
 See the docstring of `regenerate.py`: build EnsGen's `evolve_trial`, run it with `--export`,
-then package the exports.
+then package the exports. `python regenerate.py --inline <folder>` only rewrites a folder's
+`candidates.json` from its `members/*.ant`.
+
+EnsGen's `m6` branch has since (2026-12-15) changed its R3 model; `r3/` still uses the earlier one.
