@@ -44,6 +44,39 @@ def test_empty_members_is_value_error(tmp_path):
         simulate_ensemble([], EnsembleRequest(), out_uri=str(tmp_path / "e.zarr"))
 
 
+def test_in_memory_mode_returns_dataset_and_writes_nothing(tmp_path, monkeypatch):
+    # out_uri=None: no zarr written anywhere, the assembled (member x time) dataset
+    # comes back on the result instead (the runtime allows a module no file I/O).
+    monkeypatch.chdir(tmp_path)
+    members = [
+        EnsembleMember(model=ANT, parameters={"k": 0.1}, metadata={"sample_id": "a"}),
+        EnsembleMember(model=ANT, parameters={"k": 0.5}, metadata={"sample_id": "b"}),
+    ]
+    res = simulate_ensemble(members, EnsembleRequest(duration=10, interval=1, observables=["S1"]),
+                            out_uri=None)
+    assert res.out_uri is None
+    assert list(tmp_path.iterdir()) == []          # nothing written to disk
+    ds = res.dataset
+    assert isinstance(ds, xr.Dataset)
+    assert ds["S1"].dims == ("member", "time")
+    assert ds.sizes["member"] == 2 and ds.sizes["time"] == 11
+    assert bool(ds["ran"].values.all())
+    assert ds["S1"].isel(member=1, time=-1) < ds["S1"].isel(member=0, time=-1)
+    assert res.n_members == 2 and len(res.members) == 2
+
+
+def test_in_memory_matches_zarr(tmp_path):
+    # the in-memory dataset is identical to what the zarr path would have written.
+    members = [EnsembleMember(model=ANT, parameters={"k": 0.2}),
+               EnsembleMember(model=ANT, parameters={"k": 0.4})]
+    req = EnsembleRequest(duration=5, interval=1, observables=["S1"], max_workers=1)
+    out = str(tmp_path / "ens.zarr")
+    disk = simulate_ensemble(members, req, out_uri=out)
+    mem = simulate_ensemble(members, req, out_uri=None)
+    assert disk.dataset is None                    # zarr path does not hold the cube in memory
+    np.testing.assert_allclose(xr.open_zarr(out)["S1"].values, mem.dataset["S1"].values)
+
+
 # ---- constraint locks -------------------------------------------------------
 import json, pickle, types
 import viva_simulation_core.contract as _contract
