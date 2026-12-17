@@ -1,0 +1,46 @@
+# The predict module (simcore-predict) on the EnsGen placeholder's R3 ensemble (20 members), through
+# the workflow circle.ensemble-forecast (catalog/ next to this file): the candidate set and the
+# observations are workflow inputs, delivered the same every tick, and predict forecasts Drug_blood
+# and Cyt_tissue from the window's end (t = 20 min) to t = 40. One member, r3-r3_b-02, fails at t ~
+# 21.6: it is listed in x-members, with no rows.
+#
+# The members travel inside candidates.json as data: URIs, so the step reads no files. Run from
+# this directory (the paths below are relative to it) with a runtime built with its Python
+# environment:
+#
+#   praenora validate workflow-r3.yaml --catalog-path catalog --module-path <module dir>
+#   praenora run workflow-r3.yaml --catalog-path catalog --module-path <module dir> \
+#       --output-dir out/r3
+#
+# The forecast is then in out/r3/outputs/predictions.jsonl, one message per tick.
+kind: workflow-config
+format_version: "0.1.0"
+
+workflow:
+  name: circle.ensemble-forecast
+  version: "0.1.0"
+
+run:
+  seed: 20261221
+  ticks: 1                         # the inputs are static: every tick would give the same forecast
+  time: { unit: min, start: 0.0, period: 20.0 }
+  timeouts: { invoke: 300s, lifecycle: 60s, cancel_grace: 5s }
+
+inputs:
+  candidates:
+    source: json-document
+    path: ../ensgen-placeholder/r3/candidates.json
+  observations:
+    source: json-document
+    path: ../ensgen-placeholder/r3/observations.json
+
+steps:
+  predict:
+    module: { name: simcore-predict, version: "0.1.0" }
+    parameters: { horizon: 20.0, output_interval: 1.0 }
+    # A Python step is best run in a module host of its own on macOS and Linux. On macOS,
+    # sandbox: restricted also keeps the step from writing outside its temporary directory.
+    isolation: { mode: process }
+
+outputs:
+  record: [predictions]

@@ -65,6 +65,7 @@ go.
 | `make_vectors.py` | Regenerates `vectors.json` from the placeholder |
 | `tests/` | Tests on the placeholder ensembles |
 | `examples/ensgen-placeholder/` | **Placeholder** EnsGen ensembles (R1: 12 members, R3: 20); delete once EnsGen's propose module exists |
+| `examples/workflow/` | A predict-only workflow definition (`catalog/`) and run configurations for the placeholder (`workflow-r3.yaml`, `workflow-r1.yaml`) |
 
 ## Parameters
 
@@ -163,14 +164,42 @@ praenora modules check build/praenora_module/simcore-predict/simcore-predict.pmm
 
 The exact path depends on the helper's output directory (by default `<binary dir>/<name>`).
 
+### Running the placeholder as a workflow
+
+The catalog's forecast workflow, `pmp.continuous-forecast`, has three steps (propose → curate →
+predict) and takes a model set, so it can't run before modules exist for the first two.
+`examples/workflow/` holds a workflow of its own for the predict step alone:
+
+- `catalog/workflows/circle.ensemble-forecast/0.1.0.json`: inputs `candidates`
+  (`pmp.candidate-set`) and `observations`, one step `predict` (`pmp.predict@0.1.0`), output
+  `predictions`. When EnsGen's propose module exists, `pmp.continuous-forecast` (or a workflow
+  that feeds its candidate set to predict) takes over.
+- `workflow-r3.yaml`, `workflow-r1.yaml`: bind the step to `simcore-predict` (horizon 20, so
+  t = 20 to 40) and the inputs to the placeholder's `candidates.json` and `observations.json` as
+  `json-document` sources; one tick, in a module host (`isolation: { mode: process }`).
+
+From `examples/workflow/`:
+
+```
+praenora validate workflow-r3.yaml --catalog-path catalog --module-path <module dir>
+praenora run workflow-r3.yaml --catalog-path catalog --module-path <module dir> --output-dir out/r3
+```
+
+The forecast is then in `out/r3/outputs/predictions.jsonl`. Checked on 2026-12-17: the definition
+and both configurations validate against the runtime's schemas (`main`, `develop` and PR #73), and
+the configured step, run through the SDK's test kit with the configured inputs and parameters,
+gives R3: 19 of 20 members used (`r3-r3_b-02` fails at t ≈ 21.6), 798 rows, 130 KB; R1: 12 of 12,
+756 rows; on both simulation paths. Not yet run by the runtime itself.
+
 ## Still to do
 
 - [x] Test vectors (`vectors.json`, wired in with `TEST_VECTORS`).
 - [x] Follow the runtime's current rules: members inline, output as message rows, no files.
 - [ ] Agree the message layout (the contract) with Ron (inline members, fields) and the UQ owner;
       regenerate the vectors if it changes.
-- [ ] A workflow definition and config for the harness: the placeholder's `candidates.json` as a
-      `json-document` input → predict, later Ron's propose step.
+- [x] A workflow definition and configurations for the placeholder (`examples/workflow/`).
+- [ ] Run them with the runtime (`praenora validate`, `praenora run`); later, Ron's propose step
+      in front of predict.
 - [ ] Build and run in TJ's harness; check the manifest against the runtime's validator.
 - [ ] After #52 and a new runtime Python environment: drop the `simulate()` fallback.
 - [ ] After ADR-0050 reaches the runtime's `main`: bring back the zarr hand-off from
