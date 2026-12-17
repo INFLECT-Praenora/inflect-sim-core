@@ -11,9 +11,7 @@
    },
    "parameters": {
     "horizon": 2.0,
-    "output_interval": 1.0,
-    "output_dir": null,
-    "rows": "all"
+    "output_interval": 1.0
    },
    "time": {
     "unit": "min",

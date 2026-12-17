@@ -28,18 +28,7 @@
         "additionalProperties": { "type": "string", "minLength": 1 },
         "description": "variable_id -> model species id; default: each observed variable_id is a species id"
       },
-      "time_scale": { "type": "number", "exclusiveMinimum": 0, "default": 1.0 },
-      "output_dir": {
-        "type": ["string", "null"],
-        "minLength": 1,
-        "default": "simcore-forecast-out",
-        "description": "keep the ensemble as <output_dir>/<series>-issued-<time>.zarr.zip and reference it in x-ensemble; null keeps no store (needs rows: all)"
-      },
-      "rows": {
-        "enum": ["none", "all"],
-        "default": "none",
-        "description": "none: the store is the hand-off; all: also JSON rows per member, variable and time"
-      }
+      "time_scale": { "type": "number", "exclusiveMinimum": 0, "default": 1.0 }
     },
     "additionalProperties": false
   },

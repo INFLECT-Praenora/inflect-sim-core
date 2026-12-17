@@ -13,12 +13,6 @@ Parameters (defaults in brackets):
   engine ["tellurium"]  sim-core engine
   variables [identity]  {variable_id: model species id}; default: each observed variable_id is a species id
   time_scale [1]        model time units per data time unit
-  output_dir ["simcore-forecast-out"]
-                        keep the whole ensemble as a zarr zip store in this directory (relative to
-                        the working directory) and put its reference (x-ensemble: href, sha256, ...)
-                        in the message; null keeps no store (needs rows: "all")
-  rows ["none"]         "none": no JSON rows, the store is the hand-off to UQ; "all": also one JSON
-                        row per member, variable and time
 """
 
 from praenora import sdk

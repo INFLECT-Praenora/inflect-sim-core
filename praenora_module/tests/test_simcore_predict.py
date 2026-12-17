@@ -6,7 +6,6 @@ directory on the path) and skips without it.
 """
 import base64
 import copy
-import hashlib
 import json
 import os
 from urllib.parse import quote
@@ -38,19 +37,11 @@ def subset(candidates, ids):
 def test_parameters_defaults_and_checks():
     p = core.parameters(None)
     assert p["horizon"] == 10.0 and p["engine"] == "tellurium" and p["variables"] is None
-    assert p["output_dir"] == "simcore-forecast-out" and p["rows"] == "none"  # zarr by reference
     for bad in ({"horizon": 0}, {"output_interval": -1}, {"time_scale": True}, {"engine": ""},
                 {"variables": {}}, {"variables": {"A": 1}}, {"nope": 1}, {"model_root": "."},
-                {"output_dir": ""},
-                {"rows": "some"}, {"output_dir": None}):  # no store and no rows: no forecasts
+                {"output_dir": "out"}, {"rows": "all"}):  # the module keeps no store
         with pytest.raises(core.PredictError):
             core.parameters(bad)
-    assert core.parameters({"rows": "all", "output_dir": None})["output_dir"] is None
-
-
-def test_store_names():
-    assert core.store_name("r3", 20.0) == "r3-issued-20.zarr.zip"
-    assert core.store_name("patient 7/a", 1.5) == "patient_7_a-issued-1.5.zarr.zip"
 
 
 def test_only_inline_models_are_read(tmp_path):
@@ -141,8 +132,7 @@ def test_r1_forecast_rows():
     root, candidates, observations = load("r1")
     ids = [c["id"] for c in candidates["candidates"][:3]]
     data = core.predict(subset(candidates, set(ids)), observations,
-                        {"horizon": 10.0, "output_interval": 0.5,
-                         "rows": "all", "output_dir": None})
+                        {"horizon": 10.0, "output_interval": 0.5})
     assert data["issued_at"] == 20.0 and data["time_unit"] == "min"
     assert [m["id"] for m in data["x-members"]] == ids and all(m["used"] for m in data["x-members"])
     times = sorted({r["time"] for r in data["predictions"]})
@@ -162,61 +152,12 @@ def test_failed_member_is_listed_not_predicted():
     root, candidates, observations = load("r3")
     failing, good = "r3-r3_b-02", "r3-r3_a-00"  # r3_b-02 fails at t ~ 21.6 (see the README)
     data = core.predict(subset(candidates, {failing, good}), observations,
-                        {"horizon": 20.0, "output_interval": 1.0,
-                         "rows": "all", "output_dir": None})
+                        {"horizon": 20.0, "output_interval": 1.0})
     by_id = {m["id"]: m for m in data["x-members"]}
     assert by_id[good]["used"] and not by_id[failing]["used"]
     assert by_id[failing]["error"]
     assert {r["x-candidate"] for r in data["predictions"]} == {good}
     assert {r["variable_id"] for r in data["predictions"]} == {"Drug_blood", "Cyt_tissue"}
-
-
-@pytest.mark.slow
-def test_kept_store_is_referenced_repeatable_and_readable(tmp_path):
-    """With output_dir the ensemble is kept as a zarr zip store; the message references it by href
-    and sha256; identical runs give a byte-identical file; and the store holds what the rows say."""
-    import xarray as xr
-    import zarr
-
-    root, candidates, observations = load("r3")
-    ids = {"r3-r3_a-00", "r3-r3_a-01", "r3-r3_b-02"}  # r3_b-02 fails at t ~ 21.6 (see the README)
-    params = {"horizon": 4.0, "output_interval": 1.0, "rows": "all"}
-    first = core.predict(subset(candidates, ids), observations,
-                         dict(params, output_dir=str(tmp_path / "a")))
-    second = core.predict(subset(candidates, ids), observations,
-                          dict(params, output_dir=str(tmp_path / "b")))
-
-    ref = first["x-ensemble"]
-    assert ref["href"] == str(tmp_path / "a" / "r3-issued-20.zarr.zip")
-    assert ref["format"] == "zarr-zip" and ref["members"] == 3
-    assert ref["variables"] == {"Drug_blood": "Drug_blood", "Cyt_tissue": "Cyt_tissue"}
-    with open(ref["href"], "rb") as f:
-        data = f.read()
-    assert hashlib.sha256(data).hexdigest() == ref["sha256"]
-    with open(second["x-ensemble"]["href"], "rb") as f:
-        assert f.read() == data  # byte-identical: no clock time, fixed zip metadata
-    assert second["x-ensemble"]["sha256"] == ref["sha256"]
-
-    ds = xr.open_zarr(zarr.storage.ZipStore(ref["href"], mode="r")).load()
-    assert ds.sizes["member"] == 3 and "created_at" not in ds.attrs
-    assert list(ds["ran"].values) == [m["ran"] for m in first["x-members"]]
-    for r in first["predictions"]:  # every row is in the store, at the same member and time
-        k = int(round(r["time"]))
-        assert float(ds[r["variable_id"]].values[r["draw"], k]) == r["value"]
-    json.dumps(first, allow_nan=False)
-
-
-@pytest.mark.slow
-def test_defaults_hand_off_by_reference(tmp_path, monkeypatch):
-    """With the defaults (rows: none, output_dir: simcore-forecast-out) the message carries only the
-    store's reference, and the store lands in simcore-forecast-out under the working directory."""
-    root, candidates, observations = load("r1")
-    one = subset(candidates, {candidates["candidates"][0]["id"]})
-    monkeypatch.chdir(tmp_path)
-    data = core.predict(one, observations, {"horizon": 2.0})
-    assert data["x-ensemble"]["href"] == os.path.join("simcore-forecast-out", "r1-issued-20.zarr.zip")
-    assert data["predictions"] == [] and os.path.isfile(data["x-ensemble"]["href"])
-    assert [m["used"] for m in data["x-members"]] == [True]
 
 
 @pytest.mark.slow
@@ -226,9 +167,7 @@ def test_module_class_through_the_sdk_test_kit():
 
     root, candidates, observations = load("r1")
     one = subset(candidates, {candidates["candidates"][0]["id"]})
-    driver = testing.ModuleDriver(Predict, {"horizon": 2.0, "output_interval": 1.0,
-                                            "rows": "all",
-                                            "output_dir": None},
+    driver = testing.ModuleDriver(Predict, {"horizon": 2.0, "output_interval": 1.0},
                                   step="predict", capability={"id": "pmp.predict", "version": "0.1.0"},
                                   time={"unit": "min", "start": 0.0, "period": 20.0})
     driver.create()
