@@ -5,7 +5,10 @@ be tested without praenora.sdk. module.py is the thin class the runtime calls.
 
 Message layout (PROVISIONAL, pending the team's contract):
   in   pmp.candidate-set@0.1.0: candidates[] {id, model {href, sha256}, parameters, status, origin, x-...};
-       href: a local path (relative to the model_root parameter), a file:// URI or a data: URI
+       href: an RFC 2397 data: URI carrying the member's Antimony text in the message itself (base64
+       or percent-encoded); sha256 is the digest of that text. Members are not read from files: the
+       runtime's current rules allow a module no file I/O (everything it computes from comes
+       through its documents), so file paths and file:// URIs are refused
        pmp.observation-batch@0.1.0: window {start, end}, time_unit, observations[] {series_id, variable_id, ...}
   out  pmp.prediction-set@0.1.0: issued_at (= the window's end), time_unit, and one row per member,
        variable and output time: {series_id, variable_id, time, prediction_kind "state",
@@ -27,18 +30,18 @@ import os
 import re
 import tempfile
 import zipfile
-from urllib.parse import unquote, unquote_to_bytes, urlparse
+from urllib.parse import unquote_to_bytes
 
 PREDICTION_KIND = "state"
 DEFAULTS = {"horizon": 10.0, "output_interval": 1.0, "engine": "tellurium", "variables": None,
-            "model_root": ".", "time_scale": 1.0, "output_dir": "simcore-forecast-out", "rows": "none"}
+            "time_scale": 1.0, "output_dir": "simcore-forecast-out", "rows": "none"}
 ROWS = ("all", "none")
 # Relative tolerance when matching the simulator's time grid to the requested output times.
 _TIME_TOL = 1e-9
 
 
 class PredictError(ValueError):
-    """A request the step cannot serve (bad parameters or messages, a missing or altered model file).
+    """A request the step cannot serve (bad parameters or messages, a model not inline or altered).
     module.py turns it into the runtime's INVALID_ARGUMENT."""
 
 
@@ -56,8 +59,6 @@ def parameters(raw):
         p[key] = float(v)
     if not isinstance(p["engine"], str) or not p["engine"]:
         raise PredictError("engine must be a non-empty string")
-    if not isinstance(p["model_root"], str):
-        raise PredictError("model_root must be a string")
     if p["output_dir"] is not None and not (isinstance(p["output_dir"], str) and p["output_dir"]):
         raise PredictError("output_dir must be a non-empty string, or null to keep no store")
     if p["rows"] not in ROWS:
@@ -71,42 +72,28 @@ def parameters(raw):
     return p
 
 
-def resolve_href(href, model_root):
-    """The local path of a model: an absolute path, a file:// URI, or a path relative to model_root."""
+def read_model(href):
+    """The bytes of a member's model. href is an RFC 2397 data: URI carrying the model in the message
+    itself, base64 (data:...;base64,<text>) or percent-encoded (data:,<text>). Anything else (a file
+    path, a file:// or other URI) is refused: the module reads no files."""
     if not isinstance(href, str) or not href:
-        raise PredictError("a candidate's model.href must be a non-empty string")
-    url = urlparse(href)
-    if url.scheme == "file":
-        return unquote(url.path)
-    if url.scheme and len(url.scheme) > 1:  # one letter is a Windows drive
-        raise PredictError("model.href %r: only local paths and file:// URIs are supported" % href)
-    return href if os.path.isabs(href) else os.path.join(model_root, href)
+        raise PredictError("model.href must be a non-empty string")
+    if href[:5].lower() != "data:":
+        raise PredictError("model.href must be a data: URI carrying the model (got %r); the module "
+                           "reads no files, so put the member's Antimony text in the candidate set"
+                           % (href if len(href) <= 60 else href[:57] + "..."))
+    header, sep, payload = href[5:].partition(",")
+    if not sep:
+        raise PredictError("model.href: a data: URI needs a comma before its data")
+    if header.lower().endswith(";base64"):
+        try:
+            return base64.b64decode(payload, validate=True)
+        except (binascii.Error, ValueError):
+            raise PredictError("model.href: the data: URI is not valid base64")
+    return unquote_to_bytes(payload)
 
 
-def read_model(href, model_root):
-    """(bytes, label) of a model. href is a local path or file:// URI (see resolve_href), or an RFC 2397
-    data: URI carrying the model in the message itself, base64 (data:...;base64,<text>) or
-    percent-encoded. A data: URI makes a candidate set self-contained: the test vectors use one,
-    because the contract checks run in a working directory the module cannot know."""
-    if isinstance(href, str) and href[:5].lower() == "data:":
-        header, sep, payload = href[5:].partition(",")
-        if not sep:
-            raise PredictError("model.href: a data: URI needs a comma before its data")
-        if header.lower().endswith(";base64"):
-            try:
-                return base64.b64decode(payload, validate=True), "the data: URI"
-            except (binascii.Error, ValueError):
-                raise PredictError("model.href: the data: URI is not valid base64")
-        return unquote_to_bytes(payload), "the data: URI"
-    path = resolve_href(href, model_root)
-    try:
-        with open(path, "rb") as f:
-            return f.read(), path
-    except OSError as e:
-        raise PredictError("cannot read %s (%s)" % (path, e.strerror))
-
-
-def load_models(candidate_set, model_root):
+def load_models(candidate_set):
     """[(candidate, Antimony text)] in the message's order; checks each model against its sha256."""
     candidates = candidate_set.get("candidates") if isinstance(candidate_set, dict) else None
     if not isinstance(candidates, list) or not candidates:
@@ -119,11 +106,11 @@ def load_models(candidate_set, model_root):
             raise PredictError("candidate id %r appears twice" % c["id"])
         seen.add(c["id"])
         try:
-            data, label = read_model(c["model"].get("href"), model_root)
+            data = read_model(c["model"].get("href"))
         except PredictError as e:
             raise PredictError("candidate %s: %s" % (c["id"], e))
         if hashlib.sha256(data).hexdigest() != c["model"].get("sha256"):
-            raise PredictError("candidate %s: %s does not match its sha256" % (c["id"], label))
+            raise PredictError("candidate %s: the model does not match its sha256" % c["id"])
         try:
             out.append((c, data.decode("utf-8")))
         except UnicodeDecodeError:
@@ -222,7 +209,7 @@ def predict(candidate_set, observation_batch, raw_parameters=None):
     p = parameters(raw_parameters)
     window_end, unit, series, data_variables = window_of(observation_batch)
     mapping = p["variables"] or {v: v for v in data_variables}
-    models = load_models(candidate_set, p["model_root"])
+    models = load_models(candidate_set)
 
     # Output times in the data's unit: window_end, window_end + interval, ... up to the horizon.
     n = int(math.floor(p["horizon"] / p["output_interval"] * (1 + _TIME_TOL)))

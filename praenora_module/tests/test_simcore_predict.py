@@ -9,7 +9,6 @@ import copy
 import hashlib
 import json
 import os
-import shutil
 from urllib.parse import quote
 
 import pytest
@@ -41,7 +40,8 @@ def test_parameters_defaults_and_checks():
     assert p["horizon"] == 10.0 and p["engine"] == "tellurium" and p["variables"] is None
     assert p["output_dir"] == "simcore-forecast-out" and p["rows"] == "none"  # zarr by reference
     for bad in ({"horizon": 0}, {"output_interval": -1}, {"time_scale": True}, {"engine": ""},
-                {"variables": {}}, {"variables": {"A": 1}}, {"nope": 1}, {"output_dir": ""},
+                {"variables": {}}, {"variables": {"A": 1}}, {"nope": 1}, {"model_root": "."},
+                {"output_dir": ""},
                 {"rows": "some"}, {"output_dir": None}):  # no store and no rows: no forecasts
         with pytest.raises(core.PredictError):
             core.parameters(bad)
@@ -53,38 +53,51 @@ def test_store_names():
     assert core.store_name("patient 7/a", 1.5) == "patient_7_a-issued-1.5.zarr.zip"
 
 
-def test_href_forms(tmp_path):
-    assert core.resolve_href("members/a.ant", "/root") == os.path.join("/root", "members/a.ant")
-    assert core.resolve_href("/abs/a.ant", "/root") == "/abs/a.ant"
-    assert core.resolve_href("file:///abs/my%20a.ant", "/root") == "/abs/my a.ant"
-    with pytest.raises(core.PredictError):
-        core.resolve_href("https://example.org/a.ant", "/root")
-
-
-def test_models_are_checked_against_sha256(tmp_path):
-    root, candidates, _ = load("r1")
-    one = subset(candidates, {candidates["candidates"][0]["id"]})
-    shutil.copytree(os.path.join(root, "members"), tmp_path / "members")
-    assert len(core.load_models(one, str(tmp_path))) == 1
-    href = one["candidates"][0]["model"]["href"]
-    with open(tmp_path / href, "a") as f:
-        f.write("\n// edited\n")
-    with pytest.raises(core.PredictError, match="sha256"):
-        core.load_models(one, str(tmp_path))
-
-
-def test_data_uri_models(tmp_path):
+def test_only_inline_models_are_read(tmp_path):
+    """Members travel in the message; file paths and other URIs are refused, even when the file
+    exists (the module reads no files)."""
     root, candidates, _ = load("r1")
     member = copy.deepcopy(candidates["candidates"][0])
-    text = open(os.path.join(root, member["model"]["href"]), "rb").read()
-    for href in ("data:text/plain;base64," + base64.b64encode(text).decode(),
-                 "data:," + quote(text.decode())):
+    path = os.path.join(root, "members", member["id"] + ".ant")
+    assert os.path.isfile(path)
+    for href in ("members/%s.ant" % member["id"], os.path.abspath(path),
+                 "file://" + os.path.abspath(path), "https://example.org/a.ant", ""):
         member["model"]["href"] = href
-        [(_, loaded)] = core.load_models({"candidates": [member]}, str(tmp_path))
-        assert loaded == text.decode()
+        with pytest.raises(core.PredictError, match="model.href"):
+            core.load_models({"candidates": [member]})
+
+
+def test_placeholder_is_self_contained():
+    for problem in ("r1", "r3"):
+        root, candidates, _ = load(problem)
+        models = core.load_models(candidates)
+        assert all(c["model"]["href"].startswith("data:") for c in candidates["candidates"])
+        for c, text in models:  # the readable copies say the same
+            with open(os.path.join(root, "members", c["id"] + ".ant")) as f:
+                assert f.read() == text
+
+
+def test_models_are_checked_against_sha256():
+    _, candidates, _ = load("r1")
+    member = copy.deepcopy(candidates["candidates"][0])
+    [(_, text)] = core.load_models({"candidates": [member]})
+    member["model"]["href"] = "data:," + quote(text + "\n// edited\n")
+    with pytest.raises(core.PredictError, match="sha256"):
+        core.load_models({"candidates": [member]})
+
+
+def test_data_uri_forms():
+    _, candidates, _ = load("r1")
+    member = copy.deepcopy(candidates["candidates"][0])
+    [(_, text)] = core.load_models({"candidates": [member]})
+    for href in ("data:text/plain;base64," + base64.b64encode(text.encode()).decode(),
+                 "data:," + quote(text)):
+        member["model"]["href"] = href
+        [(_, loaded)] = core.load_models({"candidates": [member]})
+        assert loaded == text
     member["model"]["href"] = "data:;base64,@@@"
     with pytest.raises(core.PredictError, match="base64"):
-        core.load_models({"candidates": [member]}, str(tmp_path))
+        core.load_models({"candidates": [member]})
 
 
 def test_vectors_file_is_well_formed():
@@ -128,7 +141,7 @@ def test_r1_forecast_rows():
     root, candidates, observations = load("r1")
     ids = [c["id"] for c in candidates["candidates"][:3]]
     data = core.predict(subset(candidates, set(ids)), observations,
-                        {"horizon": 10.0, "output_interval": 0.5, "model_root": root,
+                        {"horizon": 10.0, "output_interval": 0.5,
                          "rows": "all", "output_dir": None})
     assert data["issued_at"] == 20.0 and data["time_unit"] == "min"
     assert [m["id"] for m in data["x-members"]] == ids and all(m["used"] for m in data["x-members"])
@@ -149,7 +162,7 @@ def test_failed_member_is_listed_not_predicted():
     root, candidates, observations = load("r3")
     failing, good = "r3-r3_b-02", "r3-r3_a-00"  # r3_b-02 fails at t ~ 21.6 (see the README)
     data = core.predict(subset(candidates, {failing, good}), observations,
-                        {"horizon": 20.0, "output_interval": 1.0, "model_root": root,
+                        {"horizon": 20.0, "output_interval": 1.0,
                          "rows": "all", "output_dir": None})
     by_id = {m["id"]: m for m in data["x-members"]}
     assert by_id[good]["used"] and not by_id[failing]["used"]
@@ -167,7 +180,7 @@ def test_kept_store_is_referenced_repeatable_and_readable(tmp_path):
 
     root, candidates, observations = load("r3")
     ids = {"r3-r3_a-00", "r3-r3_a-01", "r3-r3_b-02"}  # r3_b-02 fails at t ~ 21.6 (see the README)
-    params = {"horizon": 4.0, "output_interval": 1.0, "model_root": root, "rows": "all"}
+    params = {"horizon": 4.0, "output_interval": 1.0, "rows": "all"}
     first = core.predict(subset(candidates, ids), observations,
                          dict(params, output_dir=str(tmp_path / "a")))
     second = core.predict(subset(candidates, ids), observations,
@@ -200,7 +213,7 @@ def test_defaults_hand_off_by_reference(tmp_path, monkeypatch):
     root, candidates, observations = load("r1")
     one = subset(candidates, {candidates["candidates"][0]["id"]})
     monkeypatch.chdir(tmp_path)
-    data = core.predict(one, observations, {"horizon": 2.0, "model_root": os.path.abspath(root)})
+    data = core.predict(one, observations, {"horizon": 2.0})
     assert data["x-ensemble"]["href"] == os.path.join("simcore-forecast-out", "r1-issued-20.zarr.zip")
     assert data["predictions"] == [] and os.path.isfile(data["x-ensemble"]["href"])
     assert [m["used"] for m in data["x-members"]] == [True]
@@ -214,7 +227,7 @@ def test_module_class_through_the_sdk_test_kit():
     root, candidates, observations = load("r1")
     one = subset(candidates, {candidates["candidates"][0]["id"]})
     driver = testing.ModuleDriver(Predict, {"horizon": 2.0, "output_interval": 1.0,
-                                            "model_root": root, "rows": "all",
+                                            "rows": "all",
                                             "output_dir": None},
                                   step="predict", capability={"id": "pmp.predict", "version": "0.1.0"},
                                   time={"unit": "min", "start": 0.0, "period": 20.0})

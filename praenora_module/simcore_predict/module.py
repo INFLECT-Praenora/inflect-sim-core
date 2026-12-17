@@ -3,7 +3,8 @@
 The thin class the runtime calls. Each tick it takes the step's inputs `candidates`
 (pmp.candidate-set) and `observations` (pmp.observation-batch), runs every candidate model forward
 from the window's end with inflect-sim-core, and returns the output `predictions`
-(pmp.prediction-set). All the work is in core.py; this file only translates between the runtime's
+(pmp.prediction-set). Each candidate's model travels inline, as a data: URI; the module reads no
+files. All the work is in core.py; this file only translates between the runtime's
 documents and core.predict, and keeps counts for diagnostics().
 
 Parameters (defaults in brackets):
@@ -11,7 +12,6 @@ Parameters (defaults in brackets):
   output_interval [1]   spacing of the output times, in the data's time unit
   engine ["tellurium"]  sim-core engine
   variables [identity]  {variable_id: model species id}; default: each observed variable_id is a species id
-  model_root ["."]      directory that relative model hrefs are resolved against
   time_scale [1]        model time units per data time unit
   output_dir ["simcore-forecast-out"]
                         keep the whole ensemble as a zarr zip store in this directory (relative to

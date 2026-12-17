@@ -28,7 +28,6 @@
         "additionalProperties": { "type": "string", "minLength": 1 },
         "description": "variable_id -> model species id; default: each observed variable_id is a species id"
       },
-      "model_root": { "type": "string", "default": "." },
       "time_scale": { "type": "number", "exclusiveMinimum": 0, "default": 1.0 },
       "output_dir": {
         "type": ["string", "null"],

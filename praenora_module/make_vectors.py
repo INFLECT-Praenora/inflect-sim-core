@@ -5,15 +5,13 @@ its outputs with the expected ones (within the tolerance), check them against th
 and run the cases again to check that the results are byte-identical.
 
 The case: one R1 member, forecast 2 minutes past the window's end (t = 20, 21, 22). The member's
-model travels inside the candidate set as a data: URI, because the checks run in a working
-directory the module cannot know, so a relative path would not resolve. The expected output is
+model travels inside the candidate set as a data: URI, as every member does (the module reads no
+files). The expected output is
 what core.predict gives now; check it by eye before committing a new one (the first row of each
 variable should sit on the data at t = 20). Re-run after a change to the layout or the placeholder:
 
     python praenora_module/make_vectors.py
 """
-import base64
-import hashlib
 import json
 import os
 import sys
@@ -32,11 +30,7 @@ TOLERANCE = {"relative": 1e-6, "absolute": 1e-9}
 def one_member_candidates():
     with open(os.path.join(PLACEHOLDER, "candidates.json")) as f:
         member = json.load(f)["candidates"][0]
-    with open(os.path.join(PLACEHOLDER, member["model"]["href"]), "rb") as f:
-        text = f.read()
-    member = dict(member)
-    member["model"] = {"href": "data:text/plain;charset=utf-8;base64," + base64.b64encode(text).decode(),
-                       "sha256": hashlib.sha256(text).hexdigest()}
+    assert member["model"]["href"].startswith("data:"), "run regenerate.py --inline first"
     return {"candidates": [member]}
 
 
