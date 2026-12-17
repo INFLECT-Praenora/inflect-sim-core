@@ -15,7 +15,7 @@ It's a thin wrapper: everything that simulates is in the library. The runtime ca
 library as a workflow step; it loads modules, i.e. a manifest plus a class it calls.
 
 > **Status, 2026-12-17:** works on the placeholder ensembles and passes its tests, in the current
-> sim-core environment and in a copy of the runtime's pinned one (praenora-runtime-pyenv 0.1.0).
+> sim-core environment and in a copy of the v0.3.0 runtime's (praenora-runtime-pyenv 0.1.0).
 > The message layout below is **provisional** until the team agrees the contract.
 
 ## The runtime's rules this module follows
@@ -30,10 +30,11 @@ recorded message. So:
   (absolute paths, `file:` and remote URIs) is invalid.
 - **The output is the message.** Forecasts are JSON rows in `predictions`; the module writes no
   files.
-- **The simulation stays in memory.** See the next section.
+- **No global mutable state.** All state is in the module instance; the module's own globals are
+  constants (a test checks this).
 
-A test runs each simulation path in an empty working directory and an empty temporary directory,
-and checks that both stay empty.
+A test runs the step in an empty working directory and an empty temporary directory, and checks
+that both stay empty.
 
 The earlier design, which handed UQ a zarr store by reference (`x-ensemble`), is kept on the branch
 `praenora-predict-module-zarr`. It needs the step directories of runtime ADR-0050 (on the runtime's
@@ -42,16 +43,21 @@ adapted to those directories, once both are available.
 
 ## How the members are simulated
 
-| Path | When | How |
-|---|---|---|
-| `simulate_ensemble` | sim-core has it, and xarray, zarr and fsspec are installed | One call for the whole ensemble. Its (member × time) dataset, which it always writes to a zarr store at `out_uri`, goes to fsspec's in-memory filesystem (`memory://`), is read back and removed. Nothing touches the disk |
-| `simulate()`, member by member | otherwise, e.g. praenora-runtime-pyenv 0.1.0, whose sim-core (2026-11-24) predates `simulate_ensemble` and which has no xarray, zarr or fsspec | The members one by one, assembled the way `simulate_ensemble` assembles them |
+The members run one by one through sim-core's `simulate()`, in the module's process (the runtime's
+restricted sandbox doesn't allow starting processes). Each member's flags and values are assembled
+the way sim-core's `simulate_ensemble` assembles them, so switching to it later gives the same
+output.
 
-Both paths give the same message (a test checks this, a failing member included).
-`diagnostics()` reports which one ran (`simulation`). Members always run in one process, since the
-runtime's restricted sandbox doesn't allow starting processes. Once the runtime's Python
-environment has a current sim-core (blocked by #52, engine-core's missing license), the fallback can
-go.
+`simulate_ensemble` itself isn't used for now:
+- it always writes its (member × time) dataset to a zarr store: a file, or fsspec's `memory://`,
+  which is a process-wide dictionary, i.e. global mutable state. The runtime's current rules forbid
+  both (TJ on PR #72);
+- it's newer than the sim-core in the runtime's Python environment (praenora-runtime-pyenv 0.1.0,
+  sim-core of 2026-11-24, in the v0.3.0 runtime), and updating that is blocked by #52
+  (engine-core's missing license).
+
+It can come back when the runtime allows file I/O (staged for its next release, PR #73) and its
+Python environment has a current sim-core.
 
 ## Layout
 
@@ -120,15 +126,15 @@ uv run pytest praenora_module/tests -m "slow or not slow"
 
 - The fast tests (parameters, inline models, sha256 checks, the runtime's href cases, the
   placeholder) also run in the repo's default `pytest`.
-- The slow ones run tellurium. The two that need `simulate_ensemble` skip in an environment without
-  it.
+- The slow ones run tellurium.
 - The module-class test also needs `praenora.sdk`. Put praenora-runtime's `python/` directory on
   `PYTHONPATH`; without it, that test is skipped.
 
-Checked on 2026-12-17: all 81 pass with current sim-core (RoadRunner 2.12); in a copy of
-praenora-runtime-pyenv 0.1.0's environment (sim-core `9a10a27`, RoadRunner 2.11, made with
-`uv sync --frozen --extra tellurium` from its lock file) 79 pass and the 2 `simulate_ensemble` tests
-skip. There the vectors' values differ from the expected ones by at most 3e-9 (relative).
+Checked on 2026-12-17, with the Python SDK of the v0.3.0 runtime: all 80 pass with current sim-core
+(RoadRunner 2.12), and in a copy of praenora-runtime-pyenv 0.1.0's environment, the one the v0.3.0
+runtime ships (sim-core `9a10a27`, RoadRunner 2.11, made with `uv sync --frozen --extra tellurium`
+from its lock file). There the vectors' values differ from the expected ones by at most 3e-9
+(relative).
 
 ## Test vectors
 
@@ -153,9 +159,9 @@ cmake -S praenora_module -B build/praenora_module -DCMAKE_PREFIX_PATH=<praenora-
 cmake --build build/praenora_module
 ```
 
-This needs a runtime built with its Python environment (`PRAENORA_WITH_PYTHON_ENVIRONMENT`). The
-released environment (praenora-runtime-pyenv 0.1.0) is enough: the module falls back to
-`simulate()` there. Add the build directory to the runtime's module path. On macOS and Linux, run
+The target for Dec 21 is the **v0.3.0 runtime release** (its macOS arm64, Linux x86-64 and Windows
+archives hold the Python environment, praenora-runtime-pyenv 0.1.0, in
+`lib/praenora/python-environment/`); point `CMAKE_PREFIX_PATH` at the unpacked archive. Add the build directory to the runtime's module path. On macOS and Linux, run
 the step with `isolation: { mode: process }`. Then check the built module:
 
 ```
@@ -186,10 +192,11 @@ praenora run workflow-r3.yaml --catalog-path catalog --module-path <module dir> 
 ```
 
 The forecast is then in `out/r3/outputs/predictions.jsonl`. Checked on 2026-12-17: the definition
-and both configurations validate against the runtime's schemas (`main`, `develop` and PR #73), and
+and both configurations validate against the runtime's schemas (v0.3.0, which is `main`; `develop`; PR #73), and
 the configured step, run through the SDK's test kit with the configured inputs and parameters,
 gives R3: 19 of 20 members used (`r3-r3_b-02` fails at t ≈ 21.6), 798 rows, 130 KB; R1: 12 of 12,
-756 rows; on both simulation paths. Not yet run by the runtime itself.
+756 rows, in the copy of the v0.3.0 runtime's Python environment too. Not yet run by the runtime
+itself.
 
 ## Still to do
 
@@ -201,8 +208,8 @@ gives R3: 19 of 20 members used (`r3-r3_b-02` fails at t ≈ 21.6), 798 rows, 13
 - [ ] Run them with the runtime (`praenora validate`, `praenora run`); later, Ron's propose step
       in front of predict.
 - [ ] Build and run in TJ's harness; check the manifest against the runtime's validator.
-- [ ] After #52 and a new runtime Python environment: drop the `simulate()` fallback.
-- [ ] After ADR-0050 reaches the runtime's `main`: bring back the zarr hand-off from
+- [ ] After the runtime allows file I/O (PR #73, next release) and its Python environment has a
+      current sim-core (#52): use `simulate_ensemble`, and bring back the zarr hand-off from
       `praenora-predict-module-zarr`, adapted to the step's work directory.
 - [ ] sim-core: an option for `simulate_ensemble` to return its dataset without writing a store
       (it builds it in memory anyway), and to keep numeric member metadata as numbers.

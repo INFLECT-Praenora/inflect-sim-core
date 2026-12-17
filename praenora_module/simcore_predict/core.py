@@ -17,13 +17,12 @@ Message layout (PROVISIONAL, pending the team's contract):
        checks give no rows; every member, failed or not, is listed in the top-level x-members with
        its flags, error and x- fields, so UQ can see what was left out.
        The message is the whole output: the module writes no files (the runtime records the
-       message as the workflow's output).
+       message as the workflow's output) and keeps no state outside its instance.
 """
 
 import base64
 import binascii
 import hashlib
-import itertools
 import math
 import re
 from urllib.parse import unquote_to_bytes
@@ -188,59 +187,13 @@ def window_of(batch):
     return float(window["end"]), unit, series[0], variables
 
 
-def _ensemble_api():
-    """sim-core's simulate_ensemble with what reading its store from memory needs, or None where
-    they are missing (as in praenora-runtime-pyenv 0.1.0, whose sim-core predates simulate_ensemble
-    and which has no xarray, zarr or fsspec)."""
-    try:
-        import fsspec
-        import xarray
-        import zarr  # noqa: F401  (xarray writes and reads the store with it)
-        from viva_simulation_core.ensemble import EnsembleMember, EnsembleRequest, simulate_ensemble
-    except ImportError:
-        return None
-    return fsspec, xarray, EnsembleMember, EnsembleRequest, simulate_ensemble
-
-
-_STORE_IDS = itertools.count()
-
-
-def _run_ensemble(api, models, species, p, model_end, model_interval):
-    """The members through sim-core's simulate_ensemble, its zarr store kept in memory.
-
-    simulate_ensemble always writes its (member x time) dataset to a zarr store at out_uri. Here
-    that is fsspec's in-memory filesystem (memory://), not a file: the store is read back and
-    removed again, and nothing touches the disk. Its name is unique within the process (a counter:
-    no randomness, clock or process id) and never reaches the output."""
-    fsspec, xr, EnsembleMember, EnsembleRequest, simulate_ensemble = api
-    members = [EnsembleMember(model=text, model_format="antimony",
-                              parameters=dict(c.get("parameters") or {}))
-               for c, text in models]
-    request = EnsembleRequest(duration=model_end, interval=model_interval, observables=list(species),
-                              engine=p["engine"], max_workers=1)  # one process: the runtime's sandbox allows no fork
-    uri = "memory://simcore-predict/%d.zarr" % next(_STORE_IDS)
-    memory = fsspec.filesystem("memory")
-    try:
-        result = simulate_ensemble(members, request, out_uri=uri)
-        ds = xr.open_zarr(uri).load()  # load() copies the data out before the store goes
-    finally:
-        if memory.exists(uri):
-            memory.rm(uri, recursive=True)
-    n, size = len(models), ds.sizes["time"]
-    values = {s: (ds[s].values if s in ds else _nan_grid(n, size)) for s in species}
-    flags = [{k: bool(m[k]) for k in ("ran", "finite", "admissible")} for m in result.members]
-    for f, m in zip(flags, result.members):
-        f["error"] = m["error"]
-    return [float(t) for t in ds["time"].values], values, flags
-
-
 def _nan_grid(n, size):
     import numpy as np
     return np.full((n, size), np.nan)
 
 
 def _admissible(report):
-    """simulate_ensemble's reading of a verification report's admissible entry."""
+    """A verification report's admissible entry, read as sim-core's simulate_ensemble reads it."""
     if report is None:
         return True
     if isinstance(report, dict):
@@ -248,10 +201,16 @@ def _admissible(report):
     return bool(report)
 
 
-def _run_members(models, species, p, model_end, model_interval):
-    """The members one by one through sim-core's simulate(), as simulate_ensemble does them, for a
-    sim-core without simulate_ensemble. Returns what _run_ensemble returns, built the same way
-    (simulate_ensemble's own assembly of a member's flags and values)."""
+def _run(models, species, p, model_end, model_interval):
+    """Runs the members one by one through sim-core's simulate(). Returns (the simulator's time
+    axis, {species: member x time values}, [per member: ran, finite, admissible, error]).
+
+    Each member's flags and values are assembled the way sim-core's simulate_ensemble assembles
+    them, so a later switch to it gives the same output. simulate_ensemble is not used: it always
+    writes its dataset to a zarr store, a file, or memory:// (global mutable state), and the
+    runtime's current rules allow a module neither; its sim-core is also newer than the runtime's
+    Python environment (praenora-runtime-pyenv 0.1.0, sim-core of 2026-11-24). Members run in this
+    process, one after another: the runtime's restricted sandbox allows no fork."""
     import numpy as np
     from viva_simulation_core import SimulationRequest, simulate
 
@@ -300,21 +259,8 @@ def _run_members(models, species, p, model_end, model_interval):
     return [float(t) for t in axis], values, flags
 
 
-def _run(models, species, p, model_end, model_interval):
-    """Runs the members with sim-core. Returns (the simulator's time axis, {species: member x time
-    values}, [per member: ran, finite, admissible, error], which sim-core function ran them).
-
-    simulate_ensemble where the environment has it, else simulate() member by member; both give
-    the same values and flags, so the output does not depend on which one ran."""
-    api = _ensemble_api()
-    if api is not None:
-        return _run_ensemble(api, models, species, p, model_end, model_interval) + ("simulate_ensemble",)
-    return _run_members(models, species, p, model_end, model_interval) + ("simulate",)
-
-
-def predict(candidate_set, observation_batch, raw_parameters=None, info=None):
-    """The prediction set (the output's `data`) for one tick. Raises PredictError on bad input.
-    info, a dict, if given, receives "simulation": the sim-core function that ran the members."""
+def predict(candidate_set, observation_batch, raw_parameters=None):
+    """The prediction set (the output's `data`) for one tick. Raises PredictError on bad input."""
     p = parameters(raw_parameters)
     window_end, unit, series, data_variables = window_of(observation_batch)
     mapping = p["variables"] or {v: v for v in data_variables}
@@ -324,10 +270,8 @@ def predict(candidate_set, observation_batch, raw_parameters=None, info=None):
     n = int(math.floor(p["horizon"] / p["output_interval"] * (1 + _TIME_TOL)))
     times = [window_end + j * p["output_interval"] for j in range(n + 1)]
     scale = p["time_scale"]  # model time units per data time unit
-    axis, values, members, simulation = _run(models, list(mapping.values()), p, times[-1] * scale,
-                                             p["output_interval"] * scale)
-    if info is not None:
-        info["simulation"] = simulation
+    axis, values, members = _run(models, list(mapping.values()), p, times[-1] * scale,
+                                 p["output_interval"] * scale)
     # Index of each output time on the simulator's grid (which starts at 0).
     index = []
     for t in times:
