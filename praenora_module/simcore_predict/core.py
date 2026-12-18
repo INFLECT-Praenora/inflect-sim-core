@@ -29,7 +29,12 @@ from urllib.parse import unquote_to_bytes
 
 PREDICTION_KIND = "state"
 DEFAULTS = {"horizon": 10.0, "output_interval": 1.0, "engine": "tellurium", "variables": None,
-            "time_scale": 1.0}
+            "time_scale": 1.0, "output_from": "window_end"}
+# Where the output times begin. "window_end" (the default) reports only the forecast, from the
+# window's end to window end + horizon; "window_start" also reports each member's trajectory over
+# the observation window, from the window's start, so the fitted members can be compared with the
+# data they were fitted to. issued_at stays the window's end either way.
+_OUTPUT_FROM = ("window_end", "window_start")
 # Relative tolerance when matching the simulator's time grid to the requested output times.
 _TIME_TOL = 1e-9
 
@@ -63,6 +68,8 @@ def parameters(raw):
     if v is not None and not (isinstance(v, dict) and v and
                               all(isinstance(a, str) and isinstance(b, str) for a, b in v.items())):
         raise PredictError("variables must map variable ids to model species ids")
+    if p["output_from"] not in _OUTPUT_FROM:
+        raise PredictError("output_from must be one of %s" % ", ".join(map(repr, _OUTPUT_FROM)))
     return p
 
 
@@ -169,7 +176,8 @@ def load_models(candidate_set):
 
 
 def window_of(batch):
-    """(window end, time unit, series id, variable ids in order of first appearance)."""
+    """(window start, window end, time unit, series id, variable ids in order of first appearance).
+    The start is None when the batch omits it; it is only needed for output_from='window_start'."""
     if not isinstance(batch, dict):
         raise PredictError("the observation batch is missing")
     window, unit, rows = batch.get("window"), batch.get("time_unit"), batch.get("observations")
@@ -177,6 +185,9 @@ def window_of(batch):
         raise PredictError("the observation batch has no window end")
     if not isinstance(unit, str) or not isinstance(rows, list):
         raise PredictError("the observation batch needs time_unit and observations")
+    start = window.get("start")
+    if start is not None and (isinstance(start, bool) or not isinstance(start, (int, float))):
+        raise PredictError("the observation batch window start must be a number")
     series = sorted({r.get("series_id") for r in rows if isinstance(r, dict)})
     if len(series) != 1:
         raise PredictError("expected observations of exactly one series, got %d" % len(series))
@@ -184,7 +195,7 @@ def window_of(batch):
     for r in rows:
         if r.get("variable_id") not in variables:
             variables.append(r.get("variable_id"))
-    return float(window["end"]), unit, series[0], variables
+    return (float(start) if start is not None else None), float(window["end"]), unit, series[0], variables
 
 
 def _nan_grid(n, size):
@@ -262,13 +273,26 @@ def _run(models, species, p, model_end, model_interval):
 def predict(candidate_set, observation_batch, raw_parameters=None):
     """The prediction set (the output's `data`) for one tick. Raises PredictError on bad input."""
     p = parameters(raw_parameters)
-    window_end, unit, series, data_variables = window_of(observation_batch)
+    window_start, window_end, unit, series, data_variables = window_of(observation_batch)
     mapping = p["variables"] or {v: v for v in data_variables}
     models = load_models(candidate_set)
 
-    # Output times in the data's unit: window_end, window_end + interval, ... up to the horizon.
+    # Output times in the data's unit, up to window_end + horizon in steps of output_interval.
+    # Default (output_from="window_end"): window_end, window_end + interval, ... (the forecast only).
+    # output_from="window_start": also the trajectory over the observation window, from its start,
+    # so fitted members can be compared with the data. issued_at stays window_end either way.
     n = int(math.floor(p["horizon"] / p["output_interval"] * (1 + _TIME_TOL)))
-    times = [window_end + j * p["output_interval"] for j in range(n + 1)]
+    first = 0
+    if p["output_from"] == "window_start":
+        if window_start is None:
+            raise PredictError("output_from='window_start' needs the observation batch window start")
+        span = (window_end - window_start) / p["output_interval"]
+        first = -int(round(span))
+        if first > 0 or abs(span + first) > _TIME_TOL * max(1.0, abs(span)):
+            raise PredictError("the window's start %g is not a whole number of output_interval steps "
+                               "before its end; make window.end - window.start a multiple of "
+                               "output_interval" % window_start)
+    times = [window_end + j * p["output_interval"] for j in range(first, n + 1)]
     scale = p["time_scale"]  # model time units per data time unit
     axis, values, members = _run(models, list(mapping.values()), p, times[-1] * scale,
                                  p["output_interval"] * scale)
@@ -276,9 +300,10 @@ def predict(candidate_set, observation_batch, raw_parameters=None):
     index = []
     for t in times:
         k = int(round(t * scale / (p["output_interval"] * scale)))
-        if k >= len(axis) or abs(axis[k] - t * scale) > _TIME_TOL * max(1.0, abs(t * scale)):
+        if k < 0 or k >= len(axis) or abs(axis[k] - t * scale) > _TIME_TOL * max(1.0, abs(t * scale)):
             raise PredictError("output time %g is not on the simulation grid; make the window's end "
-                               "a multiple of output_interval" % t)
+                               "(and, for output_from='window_start', its start) a multiple of "
+                               "output_interval" % t)
         index.append(k)
 
     rows, listed = [], []

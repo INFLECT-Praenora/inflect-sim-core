@@ -38,11 +38,28 @@ def subset(candidates, ids):
 def test_parameters_defaults_and_checks():
     p = core.parameters(None)
     assert p["horizon"] == 10.0 and p["engine"] == "tellurium" and p["variables"] is None
+    assert p["output_from"] == "window_end"
     for bad in ({"horizon": 0}, {"output_interval": -1}, {"time_scale": True}, {"engine": ""},
                 {"variables": {}}, {"variables": {"A": 1}}, {"nope": 1}, {"model_root": "."},
-                {"output_dir": "out"}, {"rows": "all"}):  # the module keeps no store
+                {"output_dir": "out"}, {"rows": "all"},  # the module keeps no store
+                {"output_from": "nope"}, {"output_from": "window_middle"}, {"output_from": 1}):
         with pytest.raises(core.PredictError):
             core.parameters(bad)
+
+
+def test_window_start_needs_an_aligned_start_before_running():
+    """output_from='window_start' validates the window before any engine runs: it needs the
+    window start, and the start must be a whole number of output_interval steps before the end."""
+    _, candidates, observations = load("r1")
+    one = subset(candidates, {candidates["candidates"][0]["id"]})
+    no_start = copy.deepcopy(observations)
+    no_start["window"] = {"end": observations["window"]["end"]}  # window start omitted
+    with pytest.raises(core.PredictError, match="window start"):
+        core.predict(one, no_start, {"output_from": "window_start"})
+    off_grid = copy.deepcopy(observations)
+    off_grid["window"] = {"start": 0.3, "end": 20.0}  # 0.3 is not 20.0 minus whole 1.0 steps
+    with pytest.raises(core.PredictError, match="output_interval"):
+        core.predict(one, off_grid, {"output_from": "window_start", "output_interval": 1.0})
 
 
 def test_only_inline_models_are_read(tmp_path):
@@ -178,6 +195,32 @@ def test_r1_forecast_rows():
         if r["time"] == 20.0:
             assert abs(r["value"] - last[r["variable_id"]]) < 0.5
     json.dumps(data, allow_nan=False)  # the runtime must be able to write it
+
+
+@pytest.mark.slow
+def test_r1_window_start_includes_the_fitted_window():
+    """output_from='window_start' adds the trajectory over the observation window, from its start,
+    without moving issued_at (the window's end). The fitted members track the data there."""
+    import math as _math
+
+    root, candidates, observations = load("r1")
+    ids = [c["id"] for c in candidates["candidates"][:3]]
+    data = core.predict(subset(candidates, set(ids)), observations,
+                        {"horizon": 10.0, "output_interval": 0.5, "output_from": "window_start"})
+    assert data["issued_at"] == 20.0 and data["time_unit"] == "min"  # unchanged
+    times = sorted({r["time"] for r in data["predictions"]})
+    assert times[0] == 0.0 and times[-1] == 30.0 and len(times) == 61  # 0 .. 30 step 0.5
+    assert len(data["predictions"]) == 3 * 3 * 61  # members x variables x times
+    # Rows split into the fitted window (time < issued_at) and the forecast (time >= issued_at).
+    assert any(r["time"] < data["issued_at"] for r in data["predictions"])
+    assert any(r["time"] >= data["issued_at"] for r in data["predictions"])
+    # Over the window the fitted members track the data (EnsGen fitted them to RMS <= 0.1).
+    obs = {(r["variable_id"], r["time"]): r["value"] for r in observations["observations"]}
+    errs = [r["value"] - obs[(r["variable_id"], r["time"])]
+            for r in data["predictions"] if (r["variable_id"], r["time"]) in obs]
+    assert len(errs) == 3 * 3 * 21  # matched at the integer observation times
+    assert _math.sqrt(sum(e * e for e in errs) / len(errs)) < 0.2
+    json.dumps(data, allow_nan=False)
 
 
 @pytest.mark.slow
