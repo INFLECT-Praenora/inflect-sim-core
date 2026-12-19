@@ -1,10 +1,12 @@
-"""Batch ensemble API: run many members through ``simulate()``, write one UQ zarr.
+"""Batch ensemble API: run many members through ``simulate()``, assemble one UQ cube.
 
 ``simulate_ensemble(members, request, out_uri=...)`` runs each member (serially in
-this version) and writes a single ``(member x time)`` zarr: one data variable per
+this version) and assembles a single ``(member x time)`` cube: one data variable per
 observable, ``param_<name>`` / metadata coords per member, and ``ran`` / ``finite`` /
 ``admissible`` flags. A member that fails is recorded (NaN data, ``ran=False``), not
-fatal.
+fatal. With ``out_uri`` the cube is written to that zarr store; with ``out_uri=None``
+nothing is written and the in-memory ``xarray.Dataset`` is returned on
+``EnsembleResult.dataset`` (for a caller allowed no file I/O).
 
 Everything the worker needs (``EnsembleMember``, ``EnsembleRequest``, ``_run_member``)
 is module-level so a process pool can pickle it. No engine is imported here;
@@ -53,13 +55,17 @@ class EnsembleRequest:
 
 @dataclass
 class EnsembleResult:
-    out_uri: str
+    out_uri: str | None
     n_members: int
     observables: list[str]
     dims: dict
     members: list[dict]
     wall_s: float
     provenance: dict = field(default_factory=dict)
+    # In-memory mode (out_uri=None): the assembled (member x time) xarray.Dataset,
+    # instead of a zarr on disk. None when a zarr was written. Excluded from
+    # equality/repr so the dataclass stays comparable and its repr stays small.
+    dataset: Any = field(default=None, compare=False, repr=False)
 
     def as_dict(self) -> dict:
         """JSON-serializable view (plain dict/list/str/float/bool/int only)."""
@@ -209,8 +215,16 @@ def _write_zarr(ds, out_uri: str) -> None:
 
 
 def simulate_ensemble(members: list, request: EnsembleRequest | None = None, *,
-                      out_uri: str, **kwargs) -> EnsembleResult:
-    """Run ``members`` through ``simulate()`` and write a ``(member x time)`` UQ zarr."""
+                      out_uri: str | None = None, **kwargs) -> EnsembleResult:
+    """Run ``members`` through ``simulate()`` and assemble a ``(member x time)`` UQ cube.
+
+    With ``out_uri`` set, the cube is written to that zarr store and
+    ``EnsembleResult.dataset`` is ``None``. With ``out_uri=None`` (in-memory mode),
+    nothing is written to disk and the assembled ``xarray.Dataset`` is returned on
+    ``EnsembleResult.dataset`` instead -- for a caller that may do no file I/O (e.g. a
+    Praenora runtime module). Either way the serial path builds the core once and
+    reuses it across members.
+    """
     if not members:
         raise ValueError("ensemble needs at least one member")
     req = request if request is not None else EnsembleRequest(**kwargs)
@@ -236,7 +250,8 @@ def simulate_ensemble(members: list, request: EnsembleRequest | None = None, *,
         r["index"] = i
 
     ds = _assemble_dataset(ms, rows, req)
-    _write_zarr(ds, out_uri)
+    if out_uri is not None:
+        _write_zarr(ds, out_uri)
     obs = [v for v in ds.data_vars]
     summary = [{"index": r["index"], "ran": bool(ds["ran"].values[i]),
                 "finite": bool(ds["finite"].values[i]),
@@ -250,4 +265,5 @@ def simulate_ensemble(members: list, request: EnsembleRequest | None = None, *,
         members=summary, wall_s=time.perf_counter() - t0,
         provenance={"engine": req.engine, "duration": req.duration,
                     "interval": req.interval, "created_at": ds.attrs["created_at"]},
+        dataset=ds if out_uri is None else None,
     )
