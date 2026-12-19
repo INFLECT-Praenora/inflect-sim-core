@@ -2,8 +2,9 @@
 
 The thin class the runtime calls. Each tick it takes the step's inputs `candidates`
 (pmp.candidate-set) and `observations` (pmp.observation-batch), runs every candidate model forward
-from the window's end with inflect-sim-core, and returns the output `predictions`
-(pmp.prediction-set). Each candidate's model travels inline, as a data: URI; the module reads and
+with inflect-sim-core, and returns the output `predictions`
+(pmp.prediction-set): the forecast past the window's end, and optionally (output_from) the
+trajectory over the observation window too. Each candidate's model travels inline, as a data: URI; the module reads and
 writes no files. The members run one by one through sim-core's simulate(). All the work is in core.py; this file only translates between the runtime's
 documents and core.predict, and keeps counts for diagnostics().
 
@@ -13,6 +14,8 @@ Parameters (defaults in brackets):
   engine ["tellurium"]  sim-core engine
   variables [identity]  {variable_id: model species id}; default: each observed variable_id is a species id
   time_scale [1]        model time units per data time unit
+  output_from           ["window_end"] forecast only, from the window's end; "window_start" also
+                        reports each member's trajectory over the observation window, from its start
 """
 
 from praenora import sdk

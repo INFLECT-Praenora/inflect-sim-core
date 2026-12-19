@@ -28,7 +28,13 @@
         "additionalProperties": { "type": "string", "minLength": 1 },
         "description": "variable_id -> model species id; default: each observed variable_id is a species id"
       },
-      "time_scale": { "type": "number", "exclusiveMinimum": 0, "default": 1.0 }
+      "time_scale": { "type": "number", "exclusiveMinimum": 0, "default": 1.0 },
+      "output_from": {
+        "type": "string",
+        "enum": ["window_end", "window_start"],
+        "default": "window_end",
+        "description": "where the output times begin: window_end (forecast only) or window_start (also the trajectory over the observation window, so fitted members can be compared with the data)"
+      }
     },
     "additionalProperties": false
   },

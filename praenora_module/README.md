@@ -82,6 +82,7 @@ Python environment has a current sim-core.
 | `engine` | `"tellurium"` | sim-core engine |
 | `variables` | identity | `{variable_id: model species id}`. By default each observed `variable_id` is taken as a species id |
 | `time_scale` | 1 | Model time units per data time unit |
+| `output_from` | `"window_end"` | Where the output times begin. `"window_end"` reports only the forecast, from the window's end. `"window_start"` also reports each member's trajectory over the observation window, from its start, so fitted members can be compared with the data they were fitted to; the window's start must then also be a multiple of `output_interval`, and the batch must carry `window.start` |
 
 ## Message layout (provisional)
 
@@ -102,7 +103,9 @@ Python environment has a current sim-core.
 - `issued_at`: the window's end. `time_unit`: the observations'.
 - `predictions[]`: one row per used member, variable and output time:
   `{series_id, variable_id, time, prediction_kind: "state", value, draw, x-candidate}`.
-  `draw` is the member's position in `candidates`.
+  `draw` is the member's position in `candidates`. With `output_from="window_start"` some rows
+  have `time < issued_at`: those are the fitted trajectory over the observation window, the rest
+  (`time >= issued_at`) the forecast.
 - `x-members[]`: every member, used or not, with `draw`, `id`, `ran`, `finite`, `admissible`,
   `error`, `used`, and the candidate's `x-` fields (e.g. `x-fitness`). A member that fails
   sim-core's checks (a solver failure, non-finite or inadmissible values) gives no rows, but is
