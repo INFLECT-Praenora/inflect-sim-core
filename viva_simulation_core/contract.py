@@ -50,6 +50,17 @@ class SimulationRequest:
     # Curated-card grading: {"expect": {sp: {"target","tol"}}, "rel_change_below": float,
     # "watch": [species]}. When set, verify() grades THIS run against the card targets.
     card_validation: dict | None = None
+    # Solver settings for the SBML trajectory engine (tellurium/CVODE). Every default
+    # reproduces the previous fixed configuration, so an omitted knob runs exactly as
+    # before. They let a stiff model that trips the integrator be retuned instead of
+    # hard-failing. rtol/atol are the CVODE tolerances; max_steps is CVODE's
+    # maximum_num_steps between output points (None = leave roadrunner's default, 20000);
+    # integrator selects roadrunner's integrator ('cvode', or e.g. 'gillespie'). They are
+    # threaded to tellurium only (copasi/pysces keep their own defaults).
+    rtol: float = 1.0e-6
+    atol: float = 1.0e-10
+    max_steps: int | None = None
+    integrator: str = "cvode"
 
     def __post_init__(self):
         # Reject a run that can't mean anything here, as a ValueError (a 422 from the runtime
@@ -60,6 +71,16 @@ class SimulationRequest:
             raise ValueError(f"duration must be a positive number, got {self.duration!r}")
         if self.interval is not None and not positive(self.interval):
             raise ValueError(f"interval must be a positive number, got {self.interval!r}")
+        if not positive(self.rtol):
+            raise ValueError(f"rtol must be a positive number, got {self.rtol!r}")
+        if not positive(self.atol):
+            raise ValueError(f"atol must be a positive number, got {self.atol!r}")
+        if self.max_steps is not None and not (
+                isinstance(self.max_steps, int) and not isinstance(self.max_steps, bool)
+                and self.max_steps > 0):
+            raise ValueError(f"max_steps must be a positive integer or None, got {self.max_steps!r}")
+        if not isinstance(self.integrator, str) or not self.integrator:
+            raise ValueError(f"integrator must be a non-empty string, got {self.integrator!r}")
 
 
 @dataclass
@@ -519,6 +540,16 @@ def _run_sbml_via_composite(sbml: str, engine: str, req: SimulationRequest, core
             "observables": list(req.observables or []),
             "parameters": dict(req.parameters or {}),
         }
+        if engine == "tellurium":
+            # Solver knobs are tellurium/CVODE-specific; TelluriumTrajectoryStep carries
+            # them (max_steps=-1 means "leave roadrunner's default"). copasi's step has no
+            # such config keys, so only add them for tellurium.
+            config.update({
+                "integrator": req.integrator,
+                "relative_tolerance": float(req.rtol),
+                "absolute_tolerance": float(req.atol),
+                "max_steps": -1 if req.max_steps is None else int(req.max_steps),
+            })
     else:   # pysces (and any other delegated engine): wrap the fullreport runner locally
         core.register_link("_EngineTrajectoryStep", _make_engine_step_cls())
         address = "local:_EngineTrajectoryStep"
@@ -796,6 +827,10 @@ def simulate(model: Any, request: SimulationRequest | None = None, *,
     interval = req.interval if kind == "composite" else _sbml_interval(req)
     provenance = {"model_kind": kind, "engine": req.engine, "cross_engine": req.cross_engine,
                   "duration": req.duration, "interval": interval,
-                  "observables": req.observables, "parameters": req.parameters}
+                  "observables": req.observables, "parameters": req.parameters,
+                  # Solver settings used, so a run carries its integrator configuration
+                  # (only meaningful for the tellurium SBML path; recorded regardless).
+                  "solver": {"integrator": req.integrator, "rtol": req.rtol,
+                             "atol": req.atol, "max_steps": req.max_steps}}
     return SimulationResult(results=results, engine=req.engine, wall_s=wall,
                             verification=report, provenance=provenance, profile=profile)

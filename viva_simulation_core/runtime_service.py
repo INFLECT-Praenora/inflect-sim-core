@@ -18,7 +18,13 @@ wiring a bespoke python service per module. One ASGI app:
     {"model": "<composite-id | models-db slug | SBML/Antimony text>",
      "engine": "tellurium", "cross_engine": "copasi",
      "duration": 7200, "interval": 60, "observables": ["MAP", "SVR"],
-     "parameters": {...}, "scenario": "aseptic-death", "model_format": "antimony"}
+     "parameters": {...}, "scenario": "aseptic-death", "model_format": "antimony",
+     "rtol": 1e-6, "atol": 1e-10, "max_steps": 50000, "integrator": "cvode"}
+
+Solver settings (``rtol``/``atol``/``max_steps``/``integrator``) tune the tellurium
+SBML integrator; every default reproduces the previous fixed configuration, so a
+host that omits them runs exactly as before. They let a stiff model that trips the
+solver (CVODE ``CV_TOO_MUCH_WORK`` between points) be retuned rather than 422-failed.
 
 An engine the model cannot use (``EngineNotApplicable`` / ``EngineNotInstalled``),
 a model simulate() cannot read, or a scenario on a non-slug is a 422 with the
@@ -42,6 +48,8 @@ _log = logging.getLogger(__name__)
 _REQUEST_FIELDS = (
     "duration", "interval", "observables", "engine", "model_format",
     "parameters", "cross_engine", "tolerance", "bounds", "verify",
+    # Solver settings (tellurium/CVODE); a host runtime can retune a stiff model.
+    "rtol", "atol", "max_steps", "integrator",
 )
 
 
