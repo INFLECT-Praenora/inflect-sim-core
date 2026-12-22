@@ -17,7 +17,7 @@ overrides = [
     { name = "libroadrunner", specifier = ">=2.12.0" },
     { name = "viva-basic-processes", git = "https://github.com/vivarium-collective/viva-basic-processes.git?rev=6df549394fbbc1a513acf0b2fbcde731ec6024d2" },
     { name = "viva-superpowers", extras = ["evaluator"], git = "https://github.com/vivarium-collective/viva-superpowers.git?rev=18caf52de58197094acb6a031da13cd4b30cf698" },
-    { name = "viva-tellurium", git = "https://github.com/vivarium-collective/viva-tellurium?rev=e6b071d5f22f04e8e2a1ef6f2556c01dd7e7c26a" },
+    { name = "viva-tellurium", git = "https://github.com/vivarium-collective/viva-tellurium?rev=e323ac3f78197263693e547757da1366f95551d3" },
     { name = "viva-workspace", git = "https://github.com/vivarium-collective/viva-workspace.git?rev=4331ef7cb9078eb675a05621abb815e01262cba9" },
     { name = "vivarium-workbench", git = "https://github.com/vivarium-collective/vivarium-workbench.git?rev=ed425ee7e2a12178f668e0ed6300c0bfebff264a" },
 ]
@@ -2483,7 +2483,7 @@ requires-dist = [
     { name = "viva-julia-diffeqs", marker = "extra == 'julia'", git = "https://github.com/vivarium-collective/viva-julia-diffeqs?rev=1d016ce705fc4a76760904eeac3096f1d5da273e" },
     { name = "viva-pysces", marker = "extra == 'pysces'", git = "https://github.com/vivarium-collective/viva-pysces?rev=1080301577da58b859d738cff088f02248e37e67" },
     { name = "viva-rust-core", marker = "extra == 'rust'", git = "https://github.com/vivarium-collective/viva-rust-core?rev=a43f6bacc94dd10f41d26fb94a3139cb0869c508" },
-    { name = "viva-tellurium", git = "https://github.com/vivarium-collective/viva-tellurium?rev=e6b071d5f22f04e8e2a1ef6f2556c01dd7e7c26a" },
+    { name = "viva-tellurium", git = "https://github.com/vivarium-collective/viva-tellurium?rev=e323ac3f78197263693e547757da1366f95551d3" },
     { name = "viva-torch", marker = "extra == 'surrogate'", git = "https://github.com/vivarium-collective/viva-torch?rev=bf1ebcca8bfa9f83b8d79ae0b4438a75376b59b5" },
     { name = "vivarium-workbench", git = "https://github.com/vivarium-collective/vivarium-workbench.git?rev=ed425ee7e2a12178f668e0ed6300c0bfebff264a" },
 ]
@@ -2919,6 +2919,19 @@ xarray = [
 ]
 
 [[package]]
+name = "viva-engine-core"
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "bigraph-schema" },
+    { name = "process-bigraph" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e3/98/a5377641954e5c3e2cbb31f8ce35177476426f5bcaf45f9466a47b4578c9/viva_engine_core-0.2.0.tar.gz", hash = "sha256:1488afe94ed1d9645c21fcfd92254b8b7dc3a2adfb25654b3a7ff00f1f044d1b", size = 11464, upload-time = "2026-12-18T13:22:41.097Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/32/a3/87ac8695466afe45b5977dfb64633f984fe65c0fdab3b1b0c99c753d63a8/viva_engine_core-0.2.0-py3-none-any.whl", hash = "sha256:7547dd896c9f2c62941d33e727a15fb4275b1a730013f20afefdd13ad721534f", size = 10392, upload-time = "2026-12-18T13:22:40.202Z" },
+]
+
+[[package]]
 name = "viva-impulse"
 version = "0.1.0"
 source = { git = "https://github.com/vivarium-collective/viva-impulse?rev=dfc6c86d85d7aba746b256ad4296ef3f0005b972#dfc6c86d85d7aba746b256ad4296ef3f0005b972" }
@@ -2985,10 +2998,9 @@ evaluator = [
 [[package]]
 name = "viva-tellurium"
 version = "0.2.4"
-source = { git = "https://github.com/vivarium-collective/viva-tellurium?rev=e6b071d5f22f04e8e2a1ef6f2556c01dd7e7c26a#e6b071d5f22f04e8e2a1ef6f2556c01dd7e7c26a" }
+source = { git = "https://github.com/vivarium-collective/viva-tellurium?rev=e323ac3f78197263693e547757da1366f95551d3#e323ac3f78197263693e547757da1366f95551d3" }
 dependencies = [
     { name = "bigraph-schema" },
-    { name = "engine-core" },
     { name = "libroadrunner" },
     { name = "numpy" },
     { name = "process-bigraph" },
@@ -2997,6 +3009,7 @@ dependencies = [
     { name = "six" },
     { name = "tellurium" },
     { name = "typer" },
+    { name = "viva-engine-core" },
 ]
 
 [[package]]

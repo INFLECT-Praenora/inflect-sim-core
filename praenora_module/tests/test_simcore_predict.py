@@ -39,12 +39,23 @@ def test_parameters_defaults_and_checks():
     p = core.parameters(None)
     assert p["horizon"] == 10.0 and p["engine"] == "tellurium" and p["variables"] is None
     assert p["output_from"] == "window_end"
+    # Solver knobs default to the previous fixed configuration.
+    assert p["rtol"] == 1e-6 and p["atol"] == 1e-10
+    assert p["max_steps"] is None and p["integrator"] == "cvode"
     for bad in ({"horizon": 0}, {"output_interval": -1}, {"time_scale": True}, {"engine": ""},
                 {"variables": {}}, {"variables": {"A": 1}}, {"nope": 1}, {"model_root": "."},
                 {"output_dir": "out"}, {"rows": "all"},  # the module keeps no store
-                {"output_from": "nope"}, {"output_from": "window_middle"}, {"output_from": 1}):
+                {"output_from": "nope"}, {"output_from": "window_middle"}, {"output_from": 1},
+                {"rtol": 0}, {"atol": -1e-9}, {"max_steps": 0}, {"max_steps": 1.5},
+                {"max_steps": True}, {"integrator": ""}, {"integrator": 1}):
         with pytest.raises(core.PredictError):
             core.parameters(bad)
+
+
+def test_solver_knobs_pass_validation():
+    p = core.parameters({"rtol": 1e-4, "atol": 1e-8, "max_steps": 50000, "integrator": "gillespie"})
+    assert p["rtol"] == 1e-4 and p["atol"] == 1e-8
+    assert p["max_steps"] == 50000 and p["integrator"] == "gillespie"
 
 
 def test_window_start_needs_an_aligned_start_before_running():

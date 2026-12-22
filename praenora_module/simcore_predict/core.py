@@ -29,7 +29,13 @@ from urllib.parse import unquote_to_bytes
 
 PREDICTION_KIND = "state"
 DEFAULTS = {"horizon": 10.0, "output_interval": 1.0, "engine": "tellurium", "variables": None,
-            "time_scale": 1.0, "output_from": "window_end"}
+            "time_scale": 1.0, "output_from": "window_end",
+            # Solver settings for the tellurium/CVODE integrator, forwarded to sim-core's
+            # SimulationRequest. Every default reproduces the previous fixed configuration,
+            # so an omitted knob runs exactly as before. They let a stiff member that trips
+            # the solver (CVODE CV_TOO_MUCH_WORK between points) be retuned per workflow
+            # rather than failing. max_steps None = leave roadrunner's default (20000).
+            "rtol": 1e-6, "atol": 1e-10, "max_steps": None, "integrator": "cvode"}
 # Where the output times begin. "window_end" (the default) reports only the forecast, from the
 # window's end to window end + horizon; "window_start" also reports each member's trajectory over
 # the observation window, from the window's start, so the fitted members can be compared with the
@@ -57,13 +63,18 @@ def parameters(raw):
         if key not in DEFAULTS:
             raise PredictError("unknown parameter %r" % key)
         p[key] = value
-    for key in ("horizon", "output_interval", "time_scale"):
+    for key in ("horizon", "output_interval", "time_scale", "rtol", "atol"):
         v = p[key]
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v <= 0:
             raise PredictError("%s must be a positive number" % key)
         p[key] = float(v)
+    ms = p["max_steps"]
+    if ms is not None and (isinstance(ms, bool) or not isinstance(ms, int) or ms <= 0):
+        raise PredictError("max_steps must be a positive integer or null")
     if not isinstance(p["engine"], str) or not p["engine"]:
         raise PredictError("engine must be a non-empty string")
+    if not isinstance(p["integrator"], str) or not p["integrator"]:
+        raise PredictError("integrator must be a non-empty string")
     v = p["variables"]
     if v is not None and not (isinstance(v, dict) and v and
                               all(isinstance(a, str) and isinstance(b, str) for a, b in v.items())):
@@ -230,7 +241,9 @@ def _run(models, species, p, model_end, model_interval):
         request = SimulationRequest(duration=model_end, interval=model_interval,
                                     observables=list(species), engine=p["engine"],
                                     model_format="antimony",
-                                    parameters=dict(c.get("parameters") or {}))
+                                    parameters=dict(c.get("parameters") or {}),
+                                    rtol=p["rtol"], atol=p["atol"],
+                                    max_steps=p["max_steps"], integrator=p["integrator"])
         try:
             out = simulate(text, request)
             v = out.verification

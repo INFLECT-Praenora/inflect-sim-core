@@ -34,6 +34,20 @@
         "enum": ["window_end", "window_start"],
         "default": "window_end",
         "description": "where the output times begin: window_end (forecast only) or window_start (also the trajectory over the observation window, so fitted members can be compared with the data)"
+      },
+      "integrator": {
+        "type": "string",
+        "minLength": 1,
+        "default": "cvode",
+        "description": "roadrunner integrator for the tellurium engine: 'cvode' (deterministic) or e.g. 'gillespie' (stochastic SSA)"
+      },
+      "rtol": { "type": "number", "exclusiveMinimum": 0, "default": 1e-6, "description": "CVODE relative tolerance" },
+      "atol": { "type": "number", "exclusiveMinimum": 0, "default": 1e-10, "description": "CVODE absolute tolerance" },
+      "max_steps": {
+        "type": ["integer", "null"],
+        "minimum": 1,
+        "default": null,
+        "description": "CVODE maximum_num_steps between output points; null leaves roadrunner's default (20000). Raise it for a stiff member that trips the solver (CV_TOO_MUCH_WORK)"
       }
     },
     "additionalProperties": false
